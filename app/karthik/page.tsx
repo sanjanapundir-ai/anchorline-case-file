@@ -17,7 +17,7 @@ const VERDICT: Record<CaseView["status"], { label: string; tone: string }> = {
 
 function Stamp({ status }: { status: CaseView["status"] }) {
   const v = VERDICT[status];
-  return <span className={`inline-block rotate-[-2deg] rounded-sm border-2 px-2 py-0.5 text-sm font-bold ${v.tone}`}>{v.label}</span>;
+  return <span className={`inline-block rounded-full border px-3 py-0.5 text-sm font-bold ${v.tone}`}>{v.label}</span>;
 }
 
 function CaseRow({ c }: { c: CaseView }) {
@@ -50,7 +50,7 @@ function CaseRow({ c }: { c: CaseView }) {
         </summary>
 
         <div className="grid gap-4 bg-paper px-5 pb-6 pt-2 md:grid-cols-2">
-          <section aria-label="Case for buying" className="rounded border border-rule bg-sheet p-4">
+          <section aria-label="Case for buying" className="rounded-2xl border border-rule bg-sheet p-4">
             <h4 className="font-semibold text-gain">For: the Advocate</h4>
             <p className="mt-2 text-[15px] leading-relaxed">{forText ?? "No argument was made: the case stopped before the Advocate."}</p>
             {url && (
@@ -60,7 +60,7 @@ function CaseRow({ c }: { c: CaseView }) {
               </p>
             )}
           </section>
-          <section aria-label="Case against buying" className="rounded border border-rule bg-sheet p-4">
+          <section aria-label="Case against buying" className="rounded-2xl border border-rule bg-sheet p-4">
             <h4 className="font-semibold text-loss">Against: the Challenger</h4>
             <p className="mt-2 text-[15px] leading-relaxed">{againstText ?? "No challenge recorded."}</p>
             {o?.moveSinceNewsPct != null && (
@@ -69,7 +69,7 @@ function CaseRow({ c }: { c: CaseView }) {
               </p>
             )}
           </section>
-          <section aria-label="The Judge" className="rounded border border-rule bg-sheet p-4 md:col-span-2">
+          <section aria-label="The Judge" className="rounded-2xl border border-rule bg-sheet p-4 md:col-span-2">
             <h4 className="font-semibold">The Judge (plain code)</h4>
             {r && (
               <ul className="mt-2 list-disc pl-5 text-sm">
@@ -124,7 +124,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
         <h1 className="text-3xl font-extrabold tracking-tight">Case files</h1>
         <p className="mt-2 max-w-[65ch] text-ink-soft">Each case shows the verdict first. Open one to see the evidence for and against side by side, the Judge&apos;s marks, and every order sent.</p>
 
-        <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded border border-rule bg-rule md:grid-cols-5">
+        <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule md:grid-cols-5">
           {[
             [`Portfolio (${s.equitySource === "alpaca" ? "Alpaca" : "ledger"})`, money(s.equity)],
             ["Cash kept", `${money(s.cash)} · ${s.cashPct.toFixed(1)}%`, s.cashPct - s.rules.cashReservePct >= 0 ? `${(s.cashPct - s.rules.cashReservePct).toFixed(1)} pts above the ${s.rules.cashReservePct}% floor` : `below the ${s.rules.cashReservePct}% floor`],
@@ -140,7 +140,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
           ))}
         </dl>
 
-        <section aria-label="Rules in force" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded border border-rule bg-sheet px-4 py-3 text-sm">
+        <section aria-label="Rules in force" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-rule bg-sheet px-4 py-3 text-sm">
           <span className="font-semibold">Rules v{s.p.rulesVersion}</span>
           <span>Cap <b className="num">{s.rules.capPct}%</b> a stock</span>
           <span>Trim back to <b className="num">{(s.rules.capPct - 0.5).toFixed(1)}%</b></span>
@@ -158,7 +158,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
           {s.holdings.length === 0 ? (
             <p className="mt-2 text-sm text-ink-soft">Nothing held right now.</p>
           ) : (
-            <div className="mt-3 overflow-x-auto rounded border border-rule bg-sheet">
+            <div className="mt-3 overflow-x-auto rounded-2xl border border-rule bg-sheet">
               <table className="num w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="text-left text-xs text-ink-soft">
@@ -182,7 +182,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
               </table>
             </div>
           )}
-          <details className="mt-3 rounded border border-rule bg-sheet">
+          <details className="mt-3 rounded-2xl border border-rule bg-sheet">
             <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-accent">Preview tonight&apos;s evening report</summary>
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-rule px-4 py-3 font-sans text-[13px] leading-relaxed">{buildReport({ p: s.p, equity: s.equity, lastEquity: s.lastEquity, dateIst: new Date().toISOString().slice(0, 10), missedRuns: 0, kind: "evening" }).text}</pre>
           </details>
@@ -199,13 +199,13 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
             {cases.length === 0 ? (
               <Empty title="No cases filed yet">Cases appear here from the first run in US market hours (8:00 pm IST). Each news item that reaches the Judge is filed, including the ones turned down.</Empty>
             ) : (
-              <ul className="overflow-hidden rounded border border-rule bg-sheet">{cases.map((c) => <CaseRow key={c.caseId} c={c} />)}</ul>
+              <ul className="overflow-hidden rounded-2xl border border-rule bg-sheet">{cases.map((c) => <CaseRow key={c.caseId} c={c} />)}</ul>
             )}
             {traded.length === 0 && cases.length > 0 && <p className="mt-3 text-sm text-ink-soft">No case has passed the Judge yet. Turning cases down is the system working: a trade without a good reason is worse than no trade.</p>}
           </section>
 
           <aside className="space-y-6">
-            <section className="rounded border border-rule bg-sheet p-4">
+            <section className="rounded-2xl border border-rule bg-sheet p-4">
               <h2 className="font-semibold">Cost of running the system</h2>
               <p className="mt-1 text-sm text-ink-soft">AI calls (Advocate, Challenger, exit checks, emails) at list price.</p>
               {costDays.length === 0 ? <p className="mt-3 text-sm">No AI calls yet.</p> : (
@@ -221,7 +221,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
               <p className="mt-2 text-xs text-ink-soft">Hosting: Vercel Pro $20/month and free-plan database and email, not included above.</p>
             </section>
 
-            <section className="rounded border border-rule bg-sheet p-4">
+            <section className="rounded-2xl border border-rule bg-sheet p-4">
               <h2 className="font-semibold">Rule changes by email</h2>
               {s.p.emails.length === 0 ? <p className="mt-2 text-sm text-ink-soft">No emails received yet.</p> : (
                 <ul className="mt-2 space-y-3">
@@ -236,7 +236,7 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
               )}
             </section>
 
-            <section className="rounded border border-rule bg-sheet p-4">
+            <section className="rounded-2xl border border-rule bg-sheet p-4">
               <h2 className="font-semibold">Source trust</h2>
               <p className="mt-1 text-sm text-ink-soft">Every source starts at 0.50 and moves 0.05 × the trade&apos;s outcome, kept between 0.20 and 0.85. It only breaks ties between cases that pass.</p>
               {s.trust.length === 0 ? <p className="mt-2 text-sm">No closed cases yet.</p> : (

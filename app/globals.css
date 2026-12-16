@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
-/* Tokens (section 8): one accent (docket teal). Gain/loss colours carry meaning and are
+/* Tokens (section 8): one accent (blue), dark feed look. Gain/loss colours carry meaning and are
    always paired with a sign and a word, never used alone. */
 :root {
-  --paper: #edf1ef;      /* ledger paper, cool grey-green */
-  --sheet: #f8faf9;      /* a filed sheet */
-  --ink: #18222d;        /* slate ink */
-  --ink-soft: #4b5865;
-  --rule: #c7d0cc;
-  --accent: #0f6b62;     /* docket teal: links, focus, the verdict stamp */
-  --gain: #1d6b3a;
-  --loss: #a3341f;
-  --board: #141b22;      /* departures board */
-  --flap: #222c36;
-  --flap-ink: #f2efe6;
+  --paper: #000000;      /* feed background */
+  --sheet: #000000;      /* a post: separated by rules, not boxes */
+  --ink: #e7e9ea;
+  --ink-soft: #8b98a5;
+  --rule: #2f3336;
+  --accent: #1d9bf0;     /* the one accent: links, focus, active tab */
+  --gain: #00ba7c;
+  --loss: #f4515e;
+  --board: #16181c;      /* the owner's departures board */
+  --flap: #202327;
+  --flap-ink: #e7e9ea;
 }
 
 @theme inline {
@@ -32,7 +32,7 @@
 }
 
 @layer base {
-  html { background: var(--paper); color: var(--ink); }
+  html { background: var(--paper); color: var(--ink); color-scheme: dark; }
   body { font-family: var(--font-public-sans), system-ui, sans-serif; font-feature-settings: "tnum" 1, "lnum" 1; }
   a { color: var(--accent); text-underline-offset: 3px; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 2px; }

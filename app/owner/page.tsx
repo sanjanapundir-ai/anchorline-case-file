@@ -69,7 +69,7 @@ export default async function Owner({ searchParams }: PageProps<"/owner">) {
           <p className="mt-8 text-white/60">Started with $100,000 of practice money on 14 December. Everything is sold at the close on Friday 18 December.</p>
 
           <div className="mt-14 grid gap-6 lg:grid-cols-3">
-            <section aria-labelledby="ops-h" className="rounded border border-white/15 p-5">
+            <section aria-labelledby="ops-h" className="rounded-2xl border border-white/15 p-5">
               <h2 id="ops-h" className="font-semibold">Scheduler and outside check</h2>
               <dl className="num mt-3 space-y-2.5 text-sm">
                 <div><dt className="text-white/55">Last run</dt><dd>{lastRun ? fmtBoth(new Date(lastRun.at)) : "none yet"}</dd></div>
@@ -81,7 +81,7 @@ export default async function Owner({ searchParams }: PageProps<"/owner">) {
               </dl>
             </section>
 
-            <section aria-labelledby="rec-h" className="rounded border border-white/15 p-5">
+            <section aria-labelledby="rec-h" className="rounded-2xl border border-white/15 p-5">
               <h2 id="rec-h" className="font-semibold">
                 Ledger vs Alpaca{" "}
                 <span className={`ml-1 rounded-full px-2 py-0.5 text-xs ${s.recon.status === "exact" ? "bg-[#7fd6a0] text-board" : s.recon.status === "flagged" ? "bg-[#ff9b85] text-board" : "bg-white/15"}`}>
@@ -107,7 +107,7 @@ export default async function Owner({ searchParams }: PageProps<"/owner">) {
               <p className="mt-3 text-xs text-white/50">Fills come from Alpaca&apos;s own fill records, one line per fill. Any difference above $0.00 is flagged.</p>
             </section>
 
-            <section aria-labelledby="aud-h" className="rounded border border-white/15 p-5">
+            <section aria-labelledby="aud-h" className="rounded-2xl border border-white/15 p-5">
               <h2 id="aud-h" className="font-semibold">Audit trail</h2>
               <h3 className="mt-3 text-xs text-white/55">Latest cases (full argument in Case files)</h3>
               <ul className="num mt-1 space-y-1 text-sm">

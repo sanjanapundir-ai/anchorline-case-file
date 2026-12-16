@@ -25,7 +25,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               A news item is the evidence. One AI argues for buying, a separate AI argues against, and a judge made of plain code decides. Nothing moves until the case is written down.
             </p>
           </div>
-          <dl className="num grid grid-cols-2 gap-px overflow-hidden rounded border border-rule bg-rule">
+          <dl className="num grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule">
             <div className="bg-sheet p-4">
               <dt className="text-sm text-ink-soft">Portfolio value</dt>
               <dd className="mt-1 text-2xl font-bold">{money(s.equity)}</dd>
@@ -52,7 +52,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <ul className="mt-4 grid gap-4 md:grid-cols-3">
           {doors.map((d) => (
             <li key={d.href}>
-              <Link href={d.href} className="group block h-full rounded border border-rule bg-sheet p-5 text-ink no-underline transition-colors hover:border-accent">
+              <Link href={d.href} className="group block h-full rounded-2xl border border-rule bg-sheet p-5 text-ink no-underline transition-colors hover:border-accent">
                 <span className="block text-sm text-ink-soft">{d.who}</span>
                 <span className="mt-2 block text-xl font-bold group-hover:text-accent">“{d.question}”</span>
                 <span className="mt-3 block text-[15px] text-ink-soft">{d.what}</span>

@@ -26,7 +26,7 @@ export default async function Family({ searchParams }: PageProps<"/family">) {
         <h1 className="text-3xl font-extrabold tracking-tight">Your family&apos;s passbook</h1>
         <p className="mt-2 text-ink-soft">Your share of the pilot, written the way a bank passbook is. This is practice money, so nothing here can be lost or withdrawn.</p>
 
-        <section className="mt-8 rounded border-2 border-ink bg-sheet">
+        <section className="mt-8 rounded-2xl border border-rule bg-sheet">
           <div className="border-b border-rule px-5 py-6 text-center">
             <p className="text-sm text-ink-soft">Your balance today</p>
             <p className="num mt-1 text-5xl font-extrabold tracking-tight">{money(now)}</p>
@@ -83,7 +83,7 @@ export default async function Family({ searchParams }: PageProps<"/family">) {
           ) : (
             <ul className="mt-3 grid gap-3 sm:grid-cols-2">
               {s.holdings.map((h) => (
-                <li key={h.c.caseId} className="rounded border border-rule bg-sheet p-4">
+                <li key={h.c.caseId} className="rounded-2xl border border-rule bg-sheet p-4">
                   <p className="flex items-baseline justify-between gap-3">
                     <b className="text-lg">{h.symbol}</b>
                     <span className="num font-semibold">{money(h.value)}</span>
@@ -103,7 +103,7 @@ export default async function Family({ searchParams }: PageProps<"/family">) {
           {s.closedTrades.length === 0 ? (
             <p className="mt-2 text-ink-soft">None yet.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-rule rounded border border-rule bg-sheet">
+            <ul className="mt-3 divide-y divide-rule rounded-2xl border border-rule bg-sheet">
               {s.closedTrades.map((t) => (
                 <li key={t.c.caseId} className="p-4">
                   <p className="flex flex-wrap items-baseline justify-between gap-2">

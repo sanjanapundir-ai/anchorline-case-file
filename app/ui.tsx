@@ -9,43 +9,47 @@ export function Masthead({ here, state, sample }: { here: "home" | "karthik" | "
     { key: "owner", href: `/owner${q}`, label: "Owner's board" },
   ] as const;
   return (
-    <header className="border-b border-rule bg-sheet">
+    <header className="sticky top-0 z-20 border-b border-rule bg-paper/85 backdrop-blur">
       {state.mode === "sample" && (
         <p className="bg-ink px-4 py-2 text-center text-sm text-paper">Sample data for design review. These are made-up companies and trades, not the pilot.</p>
       )}
       {state.mode === "not-connected" && (
-        <p className="bg-loss px-4 py-2 text-center text-sm text-white">The records database isn&apos;t connected yet, so there is nothing to show. Set DATABASE_URL in Vercel.</p>
+        <p className="bg-loss px-4 py-2 text-center text-sm text-black">The records database isn&apos;t connected yet, so there is nothing to show. Set DATABASE_URL in Vercel.</p>
       )}
-      <p className="border-b border-rule bg-paper px-4 py-1.5 text-center text-[13px] text-ink-soft">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
+        <Link href={`/${q}`} className="flex items-center gap-3 no-underline">
+          <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-accent text-sm font-extrabold text-black">AC</span>
+          <span>
+            <span className="block text-[15px] font-bold leading-tight text-ink">Anchorline Capital</span>
+            <span className="block text-sm leading-tight text-ink-soft">The Case File, a paper-trading pilot</span>
+          </span>
+        </Link>
+        <div className="ml-auto"><Status state={state} /></div>
+      </div>
+      <nav aria-label="Views" className="mx-auto flex max-w-6xl">
+        {tabs.map((t) => (
+          <Link
+            key={t.key}
+            href={t.href}
+            aria-current={here === t.key ? "page" : undefined}
+            className={`relative flex-1 whitespace-nowrap px-2 py-3.5 text-center text-[15px] no-underline transition-colors hover:bg-white/5 ${here === t.key ? "font-bold text-ink" : "text-ink-soft"}`}
+          >
+            {t.label}
+            {here === t.key && <span aria-hidden className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-accent" />}
+          </Link>
+        ))}
+      </nav>
+      <p className="border-t border-rule px-4 py-1.5 text-center text-[13px] text-ink-soft">
         Course submission: Wed 16 Dec 2026. The pilot runs on its own until Fri 18 Dec, 4:00 pm ET (2:30 am IST), then sells everything at the close.
         {state.inbound ? <> Rule changes by email: <span className="font-medium text-ink">{state.inbound}</span></> : null}
       </p>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
-        <Link href={`/${q}`} className="mr-auto no-underline">
-          <span className="block text-[15px] font-semibold text-ink">Anchorline Capital</span>
-          <span className="block text-sm text-ink-soft">The Case File, a paper-trading pilot</span>
-        </Link>
-        <nav aria-label="Views" className="flex w-full flex-wrap gap-1 sm:w-auto">
-          {tabs.map((t) => (
-            <Link
-              key={t.key}
-              href={t.href}
-              aria-current={here === t.key ? "page" : undefined}
-              className={`whitespace-nowrap rounded px-2.5 py-2 text-sm no-underline sm:px-3 ${here === t.key ? "bg-ink text-paper" : "text-ink hover:bg-paper"}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-        <Status state={state} />
-      </div>
     </header>
   );
 }
 
 export function ReconPill({ state }: { state: ViewState }) {
   const r = state.recon.status;
-  const look = r === "exact" ? "border-gain text-gain" : r === "flagged" ? "border-loss bg-loss text-white" : "border-rule text-ink-soft";
+  const look = r === "exact" ? "border-gain text-gain" : r === "flagged" ? "border-loss bg-loss text-black" : "border-rule text-ink-soft";
   const word = r === "exact" ? "Ledger matches Alpaca" : r === "flagged" ? "Ledger differs from Alpaca" : "Ledger not yet checked";
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${look}`} title="Section 12: the ledger is compared with Alpaca after every run">
@@ -94,7 +98,7 @@ export function fmtDate(d: Date) {
 
 export function Empty({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded border border-dashed border-rule bg-sheet px-6 py-10 text-center">
+    <div className="rounded-2xl border border-dashed border-rule bg-sheet px-6 py-10 text-center">
       <p className="font-semibold">{title}</p>
       <p className="mx-auto mt-2 max-w-prose text-ink-soft">{children}</p>
     </div>

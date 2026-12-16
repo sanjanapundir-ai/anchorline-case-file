@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "Paper-trading pilot: every trade is a court case, filed so anyone can reopen it.",
 };
 
-export const viewport: Viewport = { themeColor: "#edf1ef" };
+export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
