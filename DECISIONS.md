@@ -8,6 +8,9 @@ have to be checked with the course. Today is 16 Dec 2026.
 **Owner's working assumption (16 Dec):** not yet confirmed with Mihirr. We build and run as if
 Friday 18 Dec 2026 at 4:00 pm New York time (2:30 am IST on 19 Dec) is the hard close, and check
 with him at the same time. If he extends the window, the same rules keep running.
+**Owner, 16 Dec (later):** the submission deadline is **today, 16 Dec 2026**. Submit the live link, the repo,
+the paper key pair (course form, owner only) and the system's email address today. Trading keeps running
+unattended through Friday 18 Dec's close, which is what graders read in Alpaca.
 
 ---
 
@@ -495,6 +498,14 @@ Then, for consistency, the cap range was tightened from 3%–15% to **3%–10%**
 
 ---
 
+
+**Owner change, 16 Dec 2026 (DMARC "gray").** Resend reports DMARC as `gray` when the sending domain's policy is
+`p=none`, which is common on school and Google Workspace domains such as pg27.mesaschool.co. Requiring `pass` would
+refuse every genuine email. New rule: genuine = the exact sender `squad_1@pg27.mesaschool.co` AND
+(DMARC `pass`, OR DMARC `gray` with SPF or DKIM `pass`). Any `fail` is refused. Until a domain is verified, rule
+emails go to the default Resend receiving address (`<anything>@<id>.resend.app`), shown on the dashboard and in
+every report. Replies stop at 85 sends a day, so evening reports always have room.
+
 ## D12. What does the system do when it can't be sure?
 
 **Decided:** 16 Dec 2026. The owner changed their mind after the challenge, so their one change is used.
@@ -592,6 +603,15 @@ It was checked against docs.alpaca.markets on 16 Dec (Appendix A). Whole shares 
 
 ---
 
+
+**Owner, 16 Dec 2026 (window and close mechanics).** Course submission: **today, Wednesday 16 December 2026**. The
+pilot keeps running on its own until **Friday 18 December, 4:00 pm ET (2:30 am IST Saturday)**, or a longer window if
+Mihirr confirms one. Day 3 closes are queued as closing-auction (`cls`) orders on the **first run of Day 3**, so a late
+run near the close can't miss them. `CLS_MODE=auto`: if Alpaca paper refuses `cls`, the ledger records it and every
+later Day 3 exit is a market sell from **3:30 pm ET**, retried on each run until the position is flat. Reports for
+Mon 14, Tue 15 and Wed daytime were not sent: that was the build window. Expect a handful of well-supported trades,
+not 20.
+
 ## D14. Where it runs, where records live, which email service, which AI model
 
 **Decided:** 16 Dec 2026. The owner kept all four choices after the challenge.
@@ -652,6 +672,16 @@ headers. Sonnet on both sides keeps the argument even, at a cost that's small on
 - The real AI cost per day is several times the estimate.
 
 ---
+
+
+**Owner, 16 Dec 2026 (running on Vercel Hobby until Pro is bought).** Vercel Hobby schedules run at most every
+15 minutes, with up to 15 minutes of drift. So a GitHub Actions workflow (`ops/pilot-watchdog.yml`) calls the system
+every 10 minutes, off the hour (`7,17,…,57`), from 13:00 to 22:59 UTC on weekdays. On Hobby it is the main trigger; on
+Pro it becomes the watchdog and fallback reporter. Both callers use a bearer secret; the run lock and execution ids
+stop double runs. A run counts as late (no new buys) only if the gap since the previous run passes 45 minutes on
+Hobby, or 30 on Pro. SEC requests identify as `AnchorlineCapital squad_1@pg27.mesaschool.co`, at most 5 a second,
+with backoff on 429/503 and cached lookups. After every run with orders on, the ledger is reconciled with Alpaca
+(cash, shares, equity); any difference above $0.00 is recorded as an audit flag.
 
 ## Appendix A. Facts checked in official docs (16 Dec 2026)
 

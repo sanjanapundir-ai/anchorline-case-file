@@ -27,7 +27,7 @@ Where the code had to pick something to run, it says **Code does**. Those are pr
 | 13 | Two good cases, cash for one (section 10) | Highest score first, then earliest news. A buy that cash covers for **less than half** its planned shares is not placed. |
 | 14 | How trust changes decisions (D1 says newswires are "weighted by trust") | Trust pauses a source and kind of news only after 3 closed cases and below 0.35 (TRUST.md). It never changes a score. |
 | 15 | Who can send from squad_1, for the D11 test | Unknown. Someone must send one real email from squad_1 before graders do. |
-| 16 | DMARC "gray" | Resend returns `gray` when a domain's DMARC policy is `p=none`. D11 requires `pass` for all three, so if mesaschool.co uses `p=none`, **every genuine email will be refused**. The test email shows this. |
+| 16 | DMARC "gray" (**resolved 16 Dec: gray accepted when SPF or DKIM passes, see D11**) | Resend returns `gray` when a domain's DMARC policy is `p=none`. D11 requires `pass` for all three, so if mesaschool.co uses `p=none`, **every genuine email will be refused**. The test email shows this. |
 | 17 | Scheduler target | Vercel Schedules calls URL paths protected by `CRON_SECRET`, instead of the private function targets D14 described. Next.js's build output names make function targets unreliable to set up today. |
 
 ## Checked and consistent
@@ -37,3 +37,12 @@ Where the code had to pick something to run, it says **Code does**. Those are pr
 - D4 and D8: the AI reports a factual clash with two quotes, and code acts on it.
 - D10 and D13: Friday same-day trades count, and small fills are labelled.
 - D12 and D14: the run lock, duplicate executions skipped, runs more than 30 minutes late place no buys, and the outside check runs on GitHub.
+
+## Changes on 16 Dec (afternoon)
+
+| # | Change | Why |
+|---|---|---|
+| 18 | News evidence order: a primary link inside the article, then the article itself (or its page summary), then the company's SEC filing at the same time, then Alpaca's licensed copy | Benzinga, GlobeNewswire and Business Wire refuse automated readers (403). We don't disguise the reader as a browser to get past that. A page summary or licensed copy scores 5, not 10, on the source mark. |
+| 19 | Ledger fills come from Alpaca's fill activity feed, one row per fill, never counted twice | Exact match with Alpaca (section 12) |
+| 20 | Run lock stays a lock table, not `pg_try_advisory_lock` | Neon's serverless driver sends each query over HTTP; an advisory lock would be released the moment the query returns |
+| 21 | Opening balance recorded from Alpaca when orders are switched on | So the step 6 test order doesn't leave a permanent difference |

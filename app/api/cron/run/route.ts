@@ -4,7 +4,12 @@ import { runOnce } from "@/lib/runner";
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
-// Called by Vercel Schedules every 5 minutes in New York trading hours (D14).
+// Called by Vercel Schedules (GET) and by the GitHub Actions scheduler (POST), both with
+// Authorization: Bearer $CRON_SECRET. The run lock and the execution id stop double runs.
+export async function POST(req: Request) {
+  return GET(req);
+}
+
 export async function GET(req: Request) {
   if (!bearerOk(req, process.env.CRON_SECRET)) return new Response("Unauthorized", { status: 401 });
   const now = new Date();

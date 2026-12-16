@@ -142,14 +142,16 @@ export async function watchdog(runNow: () => Promise<unknown>) {
   const sinceRun = lastRun ? (now.getTime() - new Date(lastRun.at).getTime()) / 60000 : Infinity;
   const weekday = !["Sat", "Sun"].includes(ny.weekday);
   const marketish = weekday && ny.minutesOfDay >= 9 * 60 + 30 && ny.minutesOfDay < 16 * 60;
-  if (marketish && sinceRun > 20) {
-    actions.push(`no run for ${Math.round(sinceRun)} min: restarting`);
+  // Top-up run: GitHub calls every 5 minutes in US hours, so the system runs about every 5-10
+  // minutes even on Vercel Hobby (15-minute schedules). The run lock stops double runs.
+  if (marketish && sinceRun > 8) {
+    actions.push(`last run ${Number.isFinite(sinceRun) ? Math.round(sinceRun) : "never"} min ago: running now`);
     try {
       await runNow();
     } catch (e) {
-      actions.push(`restart failed: ${(e as Error).message.slice(0, 120)}`);
+      actions.push(`run failed: ${(e as Error).message.slice(0, 120)}`);
     }
-    await alertOwner("missed run", actions.join("\n"));
+    if (sinceRun > 25) await alertOwner("missed runs", actions.join("\n"));
   }
   // Fallback report: if by 19:45 IST on a weekday no report went out, send one.
   const ist = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false, weekday: "short" }).formatToParts(now);

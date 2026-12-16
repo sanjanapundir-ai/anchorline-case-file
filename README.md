@@ -29,14 +29,13 @@ Every trade is a court case. A news item is the evidence. One AI argues **for** 
 - `DASHBOARD.md`: the three views
 
 ## Setup (the owner pastes every key; none are in this repo)
-1. Copy `.env.example` to `.env`, and put the same names in Vercel → Settings → Environment Variables.
-2. Neon: create a database and paste `DATABASE_URL`. Tables are created on first use, and the ledger has a database trigger that blocks edits and deletes.
-3. Resend:
-   - Add a receiving webhook for `email.received` pointing to `https://<app>/api/inbound`, and paste its signing secret as `RESEND_WEBHOOK_SECRET`.
-   - Set `SYSTEM_EMAIL` to the system's address.
-4. GitHub → Settings → Secrets: add `APP_URL` and `WATCHDOG_SECRET` for the outside check (`.github/workflows/watchdog.yml`).
-5. Step 6 test (the owner runs it once, after approving): `node --env-file=.env scripts/broker-test.mjs SPY`
-6. Go live: set `ORDERS_ENABLED=on` in Vercel. Until then every passed case is filed as "passed, orders off".
+1. `cp .env.example .env` and fill in the values in your own editor.
+2. `npm run smoke-test`: read-only checks against Alpaca, SEC, Neon, Anthropic and Resend. No orders, no email.
+3. `npm run push-env`: copies every key in `.env` to Vercel (Production) without printing any value. Then `vercel deploy --prod`.
+4. Resend: add a receiving webhook for `email.received` to `https://anchorline-case-file.vercel.app/api/inbound`. Put its signing secret in `RESEND_WEBHOOK_SECRET`, and the receiving address in `INBOUND_ADDRESS`.
+5. GitHub (`gh auth refresh -s workflow` once): move `ops/pilot-watchdog.yml` to `.github/workflows/`, and add the secrets `APP_URL` and `WATCHDOG_SECRET` under Settings → Secrets → Actions.
+6. Step 6 test (the owner runs it once, after approving): `npm run broker-test -- SPY`.
+7. Go live: set `ORDERS_ENABLED=on` in `.env`, run `npm run push-env` and redeploy. The paper account must hold no positions at that moment; its cash becomes the ledger's opening balance.
 
 ## Tests
-`npm test`: the ledger replays the same every time, plus the rubric gates, sizing, cash floor, cap and trim, re-entry, holidays, email rule bounds, trust, and the paper-only guard.
+`npm test` (34 tests, including the section 10 failure scenarios against fake Alpaca/Neon/AI): the ledger replays the same every time, plus the rubric gates, sizing, cash floor, cap and trim, re-entry, holidays, email rule bounds, trust, and the paper-only guard.

@@ -37,6 +37,11 @@ export async function migrate() {
     news_id TEXT PRIMARY KEY,
     at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`;
+  await q`CREATE TABLE IF NOT EXISTS kv_cache (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL,
+    at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`;
   // Block edits and deletes on the ledger at the database level, too.
   await q`CREATE OR REPLACE FUNCTION ledger_append_only() RETURNS trigger AS $$
     BEGIN RAISE EXCEPTION 'ledger is append-only'; END; $$ LANGUAGE plpgsql`;
@@ -93,4 +98,18 @@ export async function newsSeen(id: string): Promise<boolean> {
   await migrate();
   const rows = await sql()`INSERT INTO seen_news (news_id) VALUES (${id}) ON CONFLICT DO NOTHING RETURNING news_id`;
   return rows.length === 0;
+}
+
+/** Small cache (SEC lookups), so serverless instances don't repeat requests. Not part of the ledger. */
+export async function getCache<T>(key: string, maxAgeMin: number): Promise<T | null> {
+  if (!dbConfigured()) return null;
+  await migrate();
+  const rows = await sql()`SELECT value FROM kv_cache WHERE key = ${key} AND at > now() - make_interval(mins => ${maxAgeMin})`;
+  return rows.length ? (rows[0].value as T) : null;
+}
+export async function putCache(key: string, value: unknown) {
+  if (!dbConfigured()) return;
+  await migrate();
+  await sql()`INSERT INTO kv_cache (key, value, at) VALUES (${key}, ${JSON.stringify(value)}::jsonb, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, at = now()`;
 }

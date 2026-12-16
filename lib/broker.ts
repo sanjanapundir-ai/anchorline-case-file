@@ -6,7 +6,7 @@ function base() {
 }
 
 function headers() {
-  const id = process.env.ALPACA_KEY_ID;
+  const id = process.env.ALPACA_KEY_ID ?? process.env.ALPACA_API_KEY;
   const secret = process.env.ALPACA_SECRET_KEY;
   if (!id || !secret) throw new Error("Alpaca paper keys are not set");
   return { "APCA-API-KEY-ID": id, "APCA-API-SECRET-KEY": secret, "content-type": "application/json" };
@@ -80,6 +80,23 @@ export async function moveSince(symbol: string, since: Date, last: number | null
   return ((last - ref) / ref) * 100;
 }
 
+export type Fill = { id: string; order_id: string; symbol: string; side: "buy" | "sell"; qty: string; price: string; transaction_time: string };
+
+/** Alpaca's own record of every individual fill, so the ledger matches Alpaca to the cent. */
+export async function fills(after: Date): Promise<Fill[]> {
+  const out: Fill[] = [];
+  let pageToken: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const params = new URLSearchParams({ after: after.toISOString(), direction: "asc", page_size: "100" });
+    if (pageToken) params.set("page_token", pageToken);
+    const page = await call<Fill[]>(`${base()}/v2/account/activities/FILL?${params}`);
+    out.push(...page);
+    if (page.length < 100) break;
+    pageToken = page.at(-1)!.id;
+  }
+  return out;
+}
+
 /** Last 1-minute close at or before `at` (IEX). Used for the market comparison in trust. */
 export async function priceAt(symbol: string, at: Date): Promise<number | null> {
   const start = new Date(at.getTime() - 4 * 24 * 3600 * 1000).toISOString();
@@ -89,10 +106,10 @@ export async function priceAt(symbol: string, at: Date): Promise<number | null> 
   return bars.bars?.at(-1)?.c ?? null;
 }
 
-export type NewsItem = { id: number; headline: string; summary: string; created_at: string; updated_at: string; symbols: string[]; source: string; url: string | null; author: string };
+export type NewsItem = { id: number; headline: string; summary: string; content?: string; created_at: string; updated_at: string; symbols: string[]; source: string; url: string | null; author: string };
 
 export async function news(since: Date, symbols?: string[]): Promise<NewsItem[]> {
-  const params = new URLSearchParams({ start: since.toISOString(), limit: "50", sort: "desc", include_content: "false" });
+  const params = new URLSearchParams({ start: since.toISOString(), limit: "50", sort: "desc", include_content: "true", exclude_contentless: "false" });
   if (symbols?.length) params.set("symbols", symbols.join(","));
   const r = await call<{ news: NewsItem[] }>(`${DATA_URL}/v1beta1/news?${params}`);
   return r.news ?? [];

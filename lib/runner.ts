@@ -1,18 +1,28 @@
 // One scheduled run. Order of work follows D12: exits, trims and syncing first (never
 // blocked), then new buys (blocked by any doubt).
-import { LATE_RUN_MIN, LIMIT_BUFFER_PCT, MAX_CASES_PER_RUN, assertPaper, ordersEnabled, type RuleSet } from "./config";
+import { LIMIT_BUFFER_PCT, MAX_CASES_PER_RUN, assertPaper, ordersEnabled, type RuleSet, fallbackSellMin, lateGapMin } from "./config";
 import * as broker from "./broker";
 import * as db from "./db";
 import { replay, type CaseView, type LedgerEvent, type Portfolio } from "./ledger";
-import { collect, openLink, type Candidate } from "./clerk";
+import { collect, htmlToText, openEvidence, openLink, type Candidate } from "./clerk";
 import { advocate, challenger, exitCheck } from "./ai";
-import { consistencyMark, entryMark, freshnessMark, planBuy, quoteFound, rankCases, reentryAllowed, scoreCase, sizePct, sourceMark, trimQty, type Marks } from "./judge";
-import { dayN, isRegularHours, minutesSinceOpen, nyDate, nyInstant, nyParts, previousClose, type Calendar } from "./time";
+import { hostOf, consistencyMark, entryMark, freshnessMark, planBuy, quoteFound, rankCases, reentryAllowed, scoreCase, sizePct, sourceMark, trimQty, type Marks } from "./judge";
+import { dayN, isRegularHours, minutesSinceOpen, nyDate, nyParts, previousClose, type Calendar } from "./time";
 import { isWrong, trustStatus } from "./trust";
 
 type Log = string[];
 
-const clsMode = () => (process.env.CLS_MODE === "market" ? "market" : "cls");
+/**
+ * CLS_MODE: "cls", "market", or "auto" (default). In auto, the first time Alpaca paper refuses a
+ * closing-auction order the ledger records it, and every later Day 3 exit is a 3:30 pm ET market sell.
+ */
+let clsRefused = false;
+const clsMode = () => {
+  const m = process.env.CLS_MODE ?? "auto";
+  if (m === "market") return "market";
+  if (m === "cls") return "cls";
+  return clsRefused ? "market" : "cls";
+};
 
 async function rec(ev: LedgerEvent) {
   await db.append(ev);
@@ -28,27 +38,28 @@ function exitDate(c: CaseView, cal: Calendar, rules: RuleSet): string {
 }
 
 async function syncOrders(p: Portfolio, rules: RuleSet, now: Date, log: Log) {
-  for (const c of p.cases) {
-    for (const o of c.orders) {
-      if (o.done || o.dryRun) continue;
-      const live = await broker.getOrder(o.orderId);
-      const filled = Number(live.filled_qty);
-      if (filled > o.filled) {
-        await rec({ type: "order_filled", caseId: c.caseId, orderId: o.orderId, side: o.side as "buy" | "sell", qty: filled - o.filled, price: Number(live.filled_avg_price) });
-        log.push(`${c.symbol}: ${o.side} filled ${filled - o.filled}`);
-      }
-      const finished = ["filled", "canceled", "expired", "rejected", "done_for_day"].includes(live.status);
-      if (finished && live.status !== "filled") {
-        await rec({ type: "order_canceled", caseId: c.caseId, orderId: o.orderId, reason: live.status });
-      }
-      // D7: cancel an unfilled (or part-filled) buy after the timeout
-      if (!finished && o.purpose === "buy") {
-        const ageMin = (now.getTime() - new Date(o.at).getTime()) / 60000;
-        if (ageMin >= rules.unfilledTimeoutMin) {
-          await broker.cancelOrder(o.orderId).catch(() => null);
-          await rec({ type: "order_canceled", caseId: c.caseId, orderId: o.orderId, reason: `unfilled after ${rules.unfilledTimeoutMin} min` });
-          log.push(`${c.symbol}: buy cancelled at ${rules.unfilledTimeoutMin} min (${filled} filled)`);
-        }
+  const live = p.cases.flatMap((c) => c.orders.filter((o) => !o.done && !o.dryRun).map((o) => ({ c, o })));
+  if (live.length === 0) return;
+  // 1. Record each individual fill from Alpaca's activity feed (exact qty and price per fill).
+  const earliest = new Date(Math.min(...live.map(({ o }) => new Date(o.at).getTime())) - 60_000);
+  const all = await broker.fills(earliest);
+  for (const { c, o } of live) {
+    for (const f of all.filter((x) => x.order_id === o.orderId && !o.fillIds.includes(x.id))) {
+      await rec({ type: "order_filled", caseId: c.caseId, orderId: o.orderId, side: f.side, qty: Number(f.qty), price: Number(f.price), fillId: f.id });
+      log.push(`${c.symbol}: ${f.side} filled ${f.qty} @ ${f.price}`);
+    }
+  }
+  // 2. Order status: finished orders, and the unfilled-buy timeout (D7).
+  for (const { c, o } of live) {
+    const st = await broker.getOrder(o.orderId);
+    const finished = ["filled", "canceled", "expired", "rejected", "done_for_day"].includes(st.status);
+    if (finished && st.status !== "filled") await rec({ type: "order_canceled", caseId: c.caseId, orderId: o.orderId, reason: st.status });
+    if (!finished && o.purpose === "buy") {
+      const ageMin = (now.getTime() - new Date(o.at).getTime()) / 60000;
+      if (ageMin >= rules.unfilledTimeoutMin) {
+        await broker.cancelOrder(o.orderId).catch(() => null);
+        await rec({ type: "order_canceled", caseId: c.caseId, orderId: o.orderId, reason: `unfilled after ${rules.unfilledTimeoutMin} min` });
+        log.push(`${c.symbol}: buy cancelled at ${rules.unfilledTimeoutMin} min (${st.filled_qty} filled)`);
       }
     }
   }
@@ -110,20 +121,25 @@ async function exits(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, equ
       continue;
     }
     if (today === xd && open) {
-      if (clsMode() === "cls" && mins < 15 * 60 + 45) {
+      // Queue the closing-auction sell on the FIRST run of Day 3, so a late or missed run near the
+      // close can't make us miss it. Alpaca refuses cls orders after 3:50 pm ET.
+      if (clsMode() === "cls" && mins < 15 * 60 + 48) {
         if (!queuedSell || (queuedSell.purpose === "cls" && queuedSell.qty !== c.qty)) {
           try {
             await sell(c, c.qty, "cls", log);
           } catch (e) {
-            log.push(`${c.symbol}: cls refused (${(e as Error).message.slice(0, 80)}), will market-sell at 3:30 pm ET`);
+            log.push(`${c.symbol}: cls refused (${(e as Error).message.slice(0, 80)}), market sell from ${fmtMin(fallbackSellMin())} ET`);
+            if ((process.env.CLS_MODE ?? "auto") === "auto" && !clsRefused) {
+              clsRefused = true;
+              await rec({ type: "cls_unsupported", reason: (e as Error).message.slice(0, 300) });
+            }
           }
         }
       }
-      // Fallback (D13): in market mode, sell at 3:30 pm ET. In cls mode, sell at 3:45 pm ET
-      // only if no cls order is queued (e.g. paper refused it).
-      const marketDue = clsMode() === "market" ? mins >= 15 * 60 + 30 : mins >= 15 * 60 + 45 && queuedSell?.purpose !== "cls";
-      const fresh = c.orders.find((o) => !o.done && !o.dryRun && o.side === "sell");
-      if (marketDue && !(fresh && fresh.purpose === "exit")) await sell(c, c.qty, "exit", log);
+      // Fallback (D13): in market mode, or if no cls order is queued, sell at the fallback time.
+      const queuedNow = c.orders.find((o) => !o.done && !o.dryRun && o.side === "sell");
+      const marketDue = mins >= fallbackSellMin() && (clsMode() === "market" || queuedNow?.purpose !== "cls");
+      if (marketDue && !(queuedNow && queuedNow.purpose === "exit")) await sell(c, c.qty, "exit", log);
     }
     // Trim above the cap (D6)
     if (open) {
@@ -139,8 +155,10 @@ async function exits(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, equ
       for (const it of items) {
         if (await db.newsSeen(`exit:${c.caseId}:${it.id}`)) continue;
         if (!it.url) continue;
-        const [orig, fresh] = await Promise.all([openLink(c.opened.url), openLink(it.url)]);
+        const [origLink, fresh] = await Promise.all([openLink(c.opened.url), openEvidence({ url: it.url, copy: it.content ? htmlToText(it.content) : null, primaryLink: null })]);
         if (!fresh.opens) continue;
+        // If the original page now blocks us, the quotes filed with the case stand in for it.
+        const orig = origLink.opens ? origLink : { opens: true, text: [c.opened.advocate, ...(c.opened.quotes ?? [])].join(" ") };
         try {
           const r = await exitCheck(c.symbol, c.opened.advocate, orig.text, `${it.headline}\n${fresh.text}`);
           await rec({ type: "ai_cost", purpose: "exit-check", caseId: c.caseId, ...r.usage });
@@ -183,7 +201,9 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
   const today = nyDate(now);
   const held = Object.keys(p.positions);
   const pendingBuyCash = p.cases.flatMap((c) => c.orders.filter((o) => !o.done && !o.dryRun && o.side === "buy").map((o) => (o.qty - o.filled) * (c.opened?.limitPrice ?? 0))).reduce((a, b) => a + b, 0);
-  const cands = (await collect(prevClose)).filter((c) => c.publishedAt > prevClose);
+  const problems: string[] = [];
+  const cands = (await collect(prevClose, problems)).filter((c) => c.publishedAt > prevClose);
+  log.push(...problems);
 
   const fresh: Candidate[] = [];
   for (const c of cands) {
@@ -197,7 +217,7 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
     if (fresh.length >= MAX_CASES_PER_RUN) break;
   }
 
-  type Judged = { c: Candidate; score: number; publishedAt: string; text: string; marks: Marks; adv: string; chal: string; quotes: string[]; move: number | null; last: number; caseId: string };
+  type Judged = { via: string; c: Candidate; score: number; publishedAt: string; text: string; marks: Marks; adv: string; chal: string; quotes: string[]; move: number | null; last: number; caseId: string };
   const passed: Judged[] = [];
   for (const c of fresh) {
     const caseId = `${today}-${c.symbol}-${c.newsId.slice(-8).replace(/[^A-Za-z0-9]/g, "")}`;
@@ -205,7 +225,11 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
       await rec({ type: "case_rejected", caseId, symbol: c.symbol, source: c.source, kind: c.kind, url: c.url ?? "", headline: c.headline, publishedAt: c.publishedAt.toISOString(), score, reasons, advocate: adv, challenger: chal });
       log.push(`${c.symbol}: rejected (${reasons.join("; ")})`);
     };
-    const link = await openLink(c.url);
+    const link = await openEvidence(c);
+    if (link.via === "primary-in-article" && link.url) {
+      c.url = link.url;
+      c.source = hostOf(link.url);
+    }
     if (!link.opens) {
       await reject(0, ["no link that opens (D2)"]);
       continue;
@@ -230,7 +254,7 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
     }
     const challengerText = `${link.text} ${move === null ? "" : `${move >= 0 ? "+" : ""}${move.toFixed(1)}%`}`;
     const marks: Marks = {
-      source: sourceMark(c.url, link.opens),
+      source: sourceMark(c.url, link.opens, link.via),
       attribution: adv.out.attribution,
       consistency: consistencyMark(adv.out.factualClash.found ? adv.out.factualClash : null),
       freshness: freshnessMark(c.publishedAt, prevClose),
@@ -252,7 +276,7 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
       await reject(s.total, reasons, adv.out.reason, chal.out.argument);
       continue;
     }
-    passed.push({ c, score: s.total, publishedAt: c.publishedAt.toISOString(), text: link.text, marks, adv: adv.out.reason, chal: `${chal.out.verdict}: ${chal.out.argument}`, quotes: [adv.out.materiality.quote, chal.out.quote], move, last: q.last, caseId });
+    passed.push({ via: link.via, c, score: s.total, publishedAt: c.publishedAt.toISOString(), text: link.text, marks, adv: adv.out.reason, chal: `${chal.out.verdict}: ${chal.out.argument}`, quotes: [adv.out.materiality.quote, chal.out.quote], move, last: q.last, caseId });
   }
 
   let committed = pendingBuyCash;
@@ -267,7 +291,7 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
     await rec({
       type: "case_opened", caseId: j.caseId, symbol: j.c.symbol, source: j.c.source, kind: j.c.kind, url: j.c.url!, headline: j.c.headline, publishedAt: j.publishedAt,
       score: j.score, scores: Object.fromEntries(Object.entries(j.marks).map(([k, v]) => [k, v.level])), sizePct: size, plannedQty: plan.qty, limitPrice: plan.limitPrice,
-      advocate: j.adv, challenger: j.chal, quotes: j.quotes, moveSinceNewsPct: j.move, trustKey: `${j.c.source}|${j.c.kind}`, dryRun: dry, backup: j.c.backup,
+      advocate: j.adv, challenger: j.chal, quotes: j.quotes, moveSinceNewsPct: j.move, trustKey: `${j.c.source}|${j.c.kind}`, dryRun: dry, backup: j.c.backup, evidenceVia: j.via,
     });
     if (dry) {
       log.push(`${j.c.symbol}: PASSED ${j.score}, orders off, would buy ${plan.qty} @ ${plan.limitPrice}`);
@@ -288,9 +312,20 @@ export async function runOnce(opts: { executionId: string; scheduledAt: Date; no
   if (!(await db.firstTimeExecution(opts.executionId))) return { skipped: "duplicate execution" };
   const holder = `${opts.executionId}-${Math.random().toString(36).slice(2)}`;
   if (!(await db.takeLock("run", holder, 280))) return { skipped: "another run holds the lock" };
-  const late = (now.getTime() - opts.scheduledAt.getTime()) / 60000 > LATE_RUN_MIN;
+  let lateFlag = false;
   try {
+    const before = replay(await db.allEntries());
+    clsRefused = before.clsUnsupported;
+    const late = isLate(now, opts.scheduledAt, before.runs.at(-1)?.at ?? null);
+    // Buy-only account (D5): ask Alpaca to refuse any short sale. Idempotent, so every run.
+    if (ordersEnabled() && !before.openingSet) {
+      const [a0, pos0] = await Promise.all([broker.account(), broker.positions()]);
+      if ((pos0 as unknown[]).length) throw new Error("Paper account holds positions the ledger doesn't know: close them before switching orders on");
+      await rec({ type: "opening_balance", cash: Number(a0.cash), note: "Alpaca paper cash when orders were switched on" });
+    }
+    if (ordersEnabled()) await broker.setNoShorting().catch((e) => log.push(`no_shorting not set: ${(e as Error).message.slice(0, 80)}`));
     const rules = await db.currentRules();
+    lateFlag = late;
     const from = new Date(now.getTime() - 20 * 86400000).toISOString().slice(0, 10);
     const to = new Date(now.getTime() + 20 * 86400000).toISOString().slice(0, 10);
     const cal = await broker.calendar(from, to);
@@ -308,14 +343,68 @@ export async function runOnce(opts: { executionId: string; scheduledAt: Date; no
       p = replay(await db.allEntries());
       await newCases(p, rules, cal, now, acct, log, aiOk);
     }
+    if (ordersEnabled()) {
+      const flags = await reconcileWithAlpaca();
+      for (const f of flags) await rec(f);
+      if (flags.length) log.push(`AUDIT: ${flags.map((f) => `${f.check} off by ${f.diff.toFixed(2)}`).join("; ")}`);
+    }
     await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late, note: log.join(" | ").slice(0, 2000) });
     return { ok: true, late, log };
   } catch (e) {
-    await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late, note: `ERROR: ${(e as Error).message}`.slice(0, 2000) }).catch(() => null);
+    await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late: lateFlag, note: `ERROR: ${(e as Error).message}`.slice(0, 2000) }).catch(() => null);
     throw e;
   } finally {
     await db.releaseLock("run", holder).catch(() => null);
   }
 }
 
-export { nyInstant };
+type AuditFlag = Extract<LedgerEvent, { type: "audit_flag" }>;
+
+/** Pure comparison, so it can be tested: any difference above $0.00 (or one share) is flagged. */
+export function compareWithAlpaca(
+  ledger: { cash: number; positions: Record<string, { qty: number }> },
+  alpaca: { cash: number; equity: number; positions: { symbol: string; qty: number; market_value: number }[] },
+): AuditFlag[] {
+  const flags: AuditFlag[] = [];
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const cashDiff = cents(ledger.cash - alpaca.cash);
+  if (Math.abs(cashDiff) > 0) flags.push({ type: "audit_flag", check: "cash", ledger: cents(ledger.cash), alpaca: cents(alpaca.cash), diff: cashDiff });
+  const symbols = new Set([...Object.keys(ledger.positions).filter((k) => ledger.positions[k].qty !== 0), ...alpaca.positions.map((p) => p.symbol)]);
+  for (const sym of symbols) {
+    const l = ledger.positions[sym]?.qty ?? 0;
+    const a = alpaca.positions.find((p) => p.symbol === sym)?.qty ?? 0;
+    if (l !== a) flags.push({ type: "audit_flag", check: `shares ${sym}`, ledger: l, alpaca: a, diff: l - a });
+  }
+  const ledgerEquity = cents(ledger.cash + alpaca.positions.reduce((s, p) => s + p.market_value, 0));
+  const eqDiff = cents(ledgerEquity - alpaca.equity);
+  if (Math.abs(eqDiff) > 0) flags.push({ type: "audit_flag", check: "equity", ledger: ledgerEquity, alpaca: cents(alpaca.equity), diff: eqDiff, detail: "ledger cash + Alpaca market value vs Alpaca equity" });
+  return flags;
+}
+
+/** Section 12: the ledger must match Alpaca. Runs at the end of every run with orders on. */
+export async function reconcileWithAlpaca(): Promise<AuditFlag[]> {
+  const p = replay(await db.allEntries());
+  const [a, pos] = await Promise.all([broker.account(), broker.positions()]);
+  return compareWithAlpaca(p, {
+    cash: Number(a.cash),
+    equity: Number(a.equity),
+    positions: (pos as { symbol: string; qty: string; market_value: string }[]).map((x) => ({ symbol: x.symbol, qty: Number(x.qty), market_value: Number(x.market_value) })),
+  });
+}
+
+/**
+ * D12 "more than 30 minutes late". Vercel doesn't tell a path target its intended time, so a run
+ * counts as late if its own slot is >30 min old, or if, during market hours, the previous run was
+ * more than 30 minutes ago (runs were missed), or no run has happened yet today after 10:00 ET.
+ */
+export function isLate(now: Date, scheduledAt: Date, prevRunAt: string | null): boolean {
+  if ((now.getTime() - scheduledAt.getTime()) / 60000 > lateGapMin()) return true;
+  const p = nyParts(now);
+  if (p.minutesOfDay < 9 * 60 + 30 || p.minutesOfDay >= 16 * 60) return false;
+  if (!prevRunAt) return false;
+  const prev = new Date(prevRunAt);
+  if (nyDate(prev) !== p.date) return p.minutesOfDay > 10 * 60;
+  return (now.getTime() - prev.getTime()) / 60000 > lateGapMin();
+}
+
+const fmtMin = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} pm`;

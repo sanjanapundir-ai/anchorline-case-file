@@ -5,14 +5,17 @@
 export const START_CASH = 100_000;
 
 export type LedgerEvent =
-  | { type: "case_opened"; caseId: string; symbol: string; source: string; kind: string; url: string; headline: string; publishedAt: string; score: number; scores: Record<string, number>; sizePct: number; plannedQty: number; limitPrice: number; advocate: string; challenger: string; quotes: string[]; moveSinceNewsPct: number | null; trustKey: string; dryRun?: boolean; backup?: boolean }
+  | { type: "case_opened"; caseId: string; symbol: string; source: string; kind: string; url: string; headline: string; publishedAt: string; score: number; scores: Record<string, number>; sizePct: number; plannedQty: number; limitPrice: number; advocate: string; challenger: string; quotes: string[]; moveSinceNewsPct: number | null; trustKey: string; dryRun?: boolean; backup?: boolean; evidenceVia?: string }
   | { type: "case_rejected"; caseId: string; symbol: string; source: string; kind: string; url: string; headline: string; publishedAt: string; score: number; reasons: string[]; advocate?: string; challenger?: string }
   | { type: "order_submitted"; caseId: string; orderId: string; side: "buy" | "sell"; qty: number; orderType: string; purpose: "buy" | "trim" | "exit" | "cls" | "test"; limitPrice?: number; dryRun?: boolean }
-  | { type: "order_filled"; caseId: string; orderId: string; side: "buy" | "sell"; qty: number; price: number }
+  | { type: "order_filled"; caseId: string; orderId: string; side: "buy" | "sell"; qty: number; price: number; fillId?: string }
   | { type: "order_canceled"; caseId: string; orderId: string; reason: string }
   | { type: "case_dropped"; caseId: string; reason: "unfilled" | string }
   | { type: "case_closed"; caseId: string; exitReason: "day3" | "reason_broke" | "final_close" | string; pnl: number; returnPct: number; marketReturnPct: number | null }
   | { type: "exit_flagged"; caseId: string; note: string; quotes: string[] }
+  | { type: "cls_unsupported"; reason: string }
+  | { type: "opening_balance"; cash: number; note: string }
+  | { type: "audit_flag"; check: string; ledger: number; alpaca: number; diff: number; detail?: string }
   | { type: "trust_updated"; trustKey: string; caseId: string; wrong: boolean }
   | { type: "rules_changed"; version: number; before: Record<string, unknown>; after: Record<string, unknown>; emailId: string; effectiveAt: string }
   | { type: "email_logged"; emailId: string; from: string; subject: string; genuine: boolean; outcome: string; checks: Record<string, string> }
@@ -37,7 +40,7 @@ export type CaseView = {
   boughtQty: number;
   buyCost: number;
   sellProceeds: number;
-  orders: { orderId: string; side: string; purpose: string; qty: number; filled: number; done: boolean; at: string; dryRun?: boolean }[];
+  orders: { orderId: string; side: string; purpose: string; qty: number; filled: number; done: boolean; at: string; dryRun?: boolean; fillIds: string[] }[];
   flags: string[];
   smallFill: boolean;
 };
@@ -52,6 +55,9 @@ export type Portfolio = {
   reports: (Extract<LedgerEvent, { type: "report_sent" }> & { at: string })[];
   sends: { at: string; kind: string }[];
   runs: (Extract<LedgerEvent, { type: "run" }> & { at: string })[];
+  clsUnsupported: boolean;
+  openingSet: boolean;
+  auditFlags: (Extract<LedgerEvent, { type: "audit_flag" }> & { at: string })[];
   emails: (Extract<LedgerEvent, { type: "email_logged" }> & { at: string })[];
   ruleChanges: (Extract<LedgerEvent, { type: "rules_changed" }> & { at: string })[];
 };
@@ -62,7 +68,7 @@ export function replay(entries: Entry[]): Portfolio {
   for (const e of entries) {
     if (e.event.type === "correction") corrected.set(e.event.corrects, e.event.replacement ?? null);
   }
-  const p: Portfolio = { cash: START_CASH, positions: {}, cases: [], rulesVersion: 1, aiCostByDay: {}, trust: {}, reports: [], sends: [], runs: [], emails: [], ruleChanges: [] };
+  const p: Portfolio = { cash: START_CASH, positions: {}, cases: [], rulesVersion: 1, aiCostByDay: {}, trust: {}, reports: [], sends: [], runs: [], emails: [], ruleChanges: [], clsUnsupported: false, openingSet: false, auditFlags: [] };
   const byId = new Map<string, CaseView>();
   const getCase = (caseId: string, symbol = "?"): CaseView => {
     let c = byId.get(caseId);
@@ -75,6 +81,7 @@ export function replay(entries: Entry[]): Portfolio {
   };
 
   const sorted = [...entries].sort((a, b) => a.id - b.id);
+  const seenFills = new Set<string>();
   for (const entry of sorted) {
     const ev = corrected.has(entry.id) ? corrected.get(entry.id) : entry.event;
     if (!ev || ev.type === "correction") continue;
@@ -96,14 +103,19 @@ export function replay(entries: Entry[]): Portfolio {
       }
       case "order_submitted": {
         const c = getCase(ev.caseId);
-        c.orders.push({ orderId: ev.orderId, side: ev.side, purpose: ev.purpose, qty: ev.qty, filled: 0, done: false, at: entry.at, dryRun: ev.dryRun });
+        c.orders.push({ orderId: ev.orderId, side: ev.side, purpose: ev.purpose, qty: ev.qty, filled: 0, done: false, at: entry.at, dryRun: ev.dryRun, fillIds: [] });
         break;
       }
       case "order_filled": {
+        if (ev.fillId) {
+          if (seenFills.has(ev.fillId)) break; // the same Alpaca fill is never counted twice
+          seenFills.add(ev.fillId);
+        }
         const c = getCase(ev.caseId);
         const o = c.orders.find((x) => x.orderId === ev.orderId);
         if (o) {
           o.filled += ev.qty;
+          if (ev.fillId) o.fillIds.push(ev.fillId);
           if (o.filled >= o.qty) o.done = true;
         }
         const pos = (p.positions[c.symbol] ??= { qty: 0, cost: 0, caseId: c.caseId });
@@ -176,6 +188,17 @@ export function replay(entries: Entry[]): Portfolio {
       }
       case "run":
         p.runs.push({ ...ev, at: entry.at });
+        break;
+      case "opening_balance":
+        // The paper account's real cash when orders were switched on (e.g. after the step 6 test).
+        if (!p.openingSet) p.cash += ev.cash - START_CASH;
+        p.openingSet = true;
+        break;
+      case "cls_unsupported":
+        p.clsUnsupported = true;
+        break;
+      case "audit_flag":
+        p.auditFlags.push({ ...ev, at: entry.at });
         break;
     }
   }

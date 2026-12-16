@@ -66,8 +66,9 @@ export function isPrimary(url: string): boolean {
   return PRIMARY_HOSTS.some((p) => h === p || h.endsWith("." + p));
 }
 
-export function sourceMark(url: string | null, linkOpens: boolean): Mark {
+export function sourceMark(url: string | null, linkOpens: boolean, via: string = "direct"): Mark {
   if (!url || !linkOpens) return { level: 0 };
+  if (via === "licensed-copy" || via === "page-summary") return { level: 5 };
   return { level: isPrimary(url) ? 10 : 5 };
 }
 

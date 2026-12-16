@@ -1,0 +1,24 @@
+# The outside scheduler and check (D12, D14). It runs on GitHub, not Vercel, so one outage can't
+# take out both. Every 10 minutes, off the hour, 13:00-22:59 UTC on weekdays, which covers US
+# market hours (9:30 am-4 pm ET) and the IST evening report (7:00 pm IST = 13:30 UTC).
+# On Vercel Hobby it is the main run trigger; on Pro it is the watchdog and fallback reporter.
+# Move this file to .github/workflows/ once the GitHub login has the `workflow` scope.
+name: pilot-watchdog
+on:
+  schedule:
+    - cron: "7,17,27,37,47,57 13-22 * * 1-5"
+  workflow_dispatch: {}
+concurrency: { group: pilot-watchdog, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run the pilot and check itself
+        env:
+          URL: ${{ secrets.APP_URL }}
+          TOKEN: ${{ secrets.WATCHDOG_SECRET }}
+        run: |
+          code=$(curl -s -o out.json -w "%{http_code}" -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/watchdog" --max-time 300 || echo 000)
+          cat out.json || true
+          if [ "$code" != "200" ]; then echo "::error::watchdog call failed with HTTP $code"; exit 1; fi

@@ -8,7 +8,7 @@ const base = (process.env.ALPACA_BASE_URL ?? PAPER).replace(/\/+$/, "");
 if (base !== PAPER) { console.error("Refusing: not the Alpaca paper address."); process.exit(1); }
 const symbol = (process.argv[2] ?? "").toUpperCase();
 if (!/^[A-Z.]{1,6}$/.test(symbol)) { console.error("Usage: node --env-file=.env scripts/broker-test.mjs SYMBOL"); process.exit(1); }
-const h = { "APCA-API-KEY-ID": process.env.ALPACA_KEY_ID, "APCA-API-SECRET-KEY": process.env.ALPACA_SECRET_KEY, "content-type": "application/json" };
+const h = { "APCA-API-KEY-ID": process.env.ALPACA_KEY_ID ?? process.env.ALPACA_API_KEY, "APCA-API-SECRET-KEY": process.env.ALPACA_SECRET_KEY, "content-type": "application/json" };
 async function call(path, init = {}, root = base) {
   const r = await fetch(root + path, { ...init, headers: h });
   const t = await r.text();
@@ -32,8 +32,8 @@ await new Promise((r) => setTimeout(r, 5000));
 console.log("1-share buy:", (await call(`/v2/orders/${o2.id}`)).status);
 try {
   const o3 = await call("/v2/orders", { method: "POST", body: JSON.stringify({ symbol, qty: "1", side: "sell", type: "market", time_in_force: "cls" }) });
-  console.log("cls sell ACCEPTED:", o3.id, o3.status, "→ check after the close that it filled. If it did: keep CLS_MODE=cls.");
+  console.log("cls sell ACCEPTED:", o3.id, o3.status, "→ check after the close (2:30 am IST) that it filled. CLS_MODE=auto keeps using cls.");
 } catch (e) {
-  console.log("cls sell REFUSED:", e.message, "\n→ set CLS_MODE=market in Vercel (3:30 pm ET market sell, D13). Selling the test share now.");
+  console.log("cls sell REFUSED:", e.message, "\n→ CLS_MODE=auto will use 3:30 pm ET market sells for Day 3 exits (D13). Selling the test share now.");
   await call("/v2/orders", { method: "POST", body: JSON.stringify({ symbol, qty: "1", side: "sell", type: "market", time_in_force: "day" }) });
 }

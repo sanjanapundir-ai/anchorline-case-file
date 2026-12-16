@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke-test": "node --env-file-if-exists=.env scripts/smoke-test.mjs",
+    "push-env": "bash scripts/push-env.sh",
+    "broker-test": "node --env-file-if-exists=.env scripts/broker-test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

@@ -16,6 +16,10 @@ export function Masthead({ here, state, sample }: { here: "home" | "karthik" | "
       {state.mode === "not-connected" && (
         <p className="bg-loss px-4 py-2 text-center text-sm text-white">The records database isn&apos;t connected yet, so there is nothing to show. Set DATABASE_URL in Vercel.</p>
       )}
+      <p className="border-b border-rule bg-paper px-4 py-1.5 text-center text-[13px] text-ink-soft">
+        Course submission: Wed 16 Dec 2026. The pilot runs on its own until Fri 18 Dec, 4:00 pm ET (2:30 am IST), then sells everything at the close.
+        {process.env.INBOUND_ADDRESS ? <> Rule changes by email: <span className="font-medium text-ink">{process.env.INBOUND_ADDRESS}</span></> : null}
+      </p>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
         <Link href={`/${q}`} className="mr-auto no-underline">
           <span className="block text-[15px] font-semibold text-ink">Anchorline Capital</span>

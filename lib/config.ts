@@ -89,3 +89,10 @@ export function assertPaper(url: string | undefined): string {
 export function ordersEnabled(): boolean {
   return process.env.ORDERS_ENABLED === "on";
 }
+
+/** "hobby" (15-minute schedules with up to 15 minutes of drift) until the owner upgrades; then set SCHEDULE_PLAN=pro. */
+export const schedulePlan = (): "hobby" | "pro" => (process.env.SCHEDULE_PLAN === "pro" ? "pro" : "hobby");
+/** Day 3 market-sell fallback time, minutes after midnight ET (D13). */
+export const fallbackSellMin = () => 15 * 60 + 30; // 3:30 pm ET, retried every run until flat
+/** A gap between runs longer than this (minutes) means runs were missed (D12). */
+export const lateGapMin = () => LATE_RUN_MIN + (schedulePlan() === "hobby" ? 15 : 0);

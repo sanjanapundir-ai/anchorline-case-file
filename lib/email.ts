@@ -60,7 +60,10 @@ export function bareAddress(from: string): string {
   return (m ? m[1] : from).trim().toLowerCase();
 }
 
-/** D11-D: genuine = exact sender AND SPF, DKIM and DMARC all "pass". */
+/**
+ * D11-D (owner, 16 Dec): genuine = exact sender AND (DMARC "pass", OR DMARC "gray" with SPF or DKIM "pass").
+ * Resend reports "gray" when the sending domain's DMARC policy is p=none. "fail" is always refused.
+ */
 export function isGenuine(e: Pick<Received, "from" | "authentication">, expected = process.env.RULES_FROM ?? "squad_1@pg27.mesaschool.co") {
   const a = e.authentication;
   const checks = {
@@ -69,7 +72,9 @@ export function isGenuine(e: Pick<Received, "from" | "authentication">, expected
     dkim: a?.dkim ?? "missing",
     dmarc: a?.dmarc ?? "missing",
   };
-  return { genuine: Object.values(checks).every((v) => v === "pass"), checks };
+  const authOk = checks.dmarc === "pass" || (checks.dmarc === "gray" && (checks.spf === "pass" || checks.dkim === "pass"));
+  const noFail = checks.spf !== "fail" && checks.dkim !== "fail";
+  return { genuine: checks.sender === "pass" && authOk && noFail, checks };
 }
 
 /** D11-E: never reply to automatic messages. */
@@ -83,6 +88,6 @@ export function isAutomatic(e: Pick<Received, "from" | "subject" | "headers">): 
 }
 
 export function underDailyLimit(sentToday: number, priority: "report" | "reply") {
-  // Reports keep 10 sends in hand; replies stop first (D14).
-  return priority === "report" ? sentToday < DAILY_SEND_LIMIT : sentToday < DAILY_SEND_LIMIT - 10;
+  // Reports keep 15 sends in hand: replies stop at 85 of 100 (D14).
+  return priority === "report" ? sentToday < DAILY_SEND_LIMIT : sentToday < DAILY_SEND_LIMIT - 15;
 }
