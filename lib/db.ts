@@ -113,3 +113,10 @@ export async function putCache(key: string, value: unknown) {
   await sql()`INSERT INTO kv_cache (key, value, at) VALUES (${key}, ${JSON.stringify(value)}::jsonb, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, at = now()`;
 }
+
+/** For the owner's board: is a run holding the lock right now? */
+export async function lockHeld(): Promise<boolean> {
+  await migrate();
+  const rows = await sql()`SELECT 1 FROM run_lock WHERE name = 'run' AND expires_at > now()`;
+  return rows.length > 0;
+}

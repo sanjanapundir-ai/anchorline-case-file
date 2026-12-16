@@ -1,5 +1,5 @@
 import { FAMILIES, FAMILY_SHARE, loadState, money, START } from "@/lib/view";
-import { Masthead, fmtDate } from "../ui";
+import { GainLoss, Masthead, fmtDate } from "../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +66,59 @@ export default async function Family({ searchParams }: PageProps<"/family">) {
           </table>
         </section>
 
-        <p className="mt-5 text-ink-soft">
+        <section aria-labelledby="safe-h" className="mt-10">
+          <h2 id="safe-h" className="text-xl font-bold">How the money is protected</h2>
+          <ul className="mt-3 space-y-2 text-[15px] leading-relaxed">
+            <li>The whole pilot is worth <b className="num">{money(s.equity)}</b>, and your family&apos;s share is <b className="num">{money(now)}</b>.</li>
+            <li><b className="num">{money(s.cash)}</b> ({s.cashPct.toFixed(0)}%) is kept as cash, never invested. At least {s.rules.cashReservePct}% always stays aside.</li>
+            <li>No single company can grow beyond {s.rules.capPct}% of the money. If one does, some of it is sold.</li>
+            <li>The pilot only buys shares it pays for in full. It never borrows and never bets on a price falling{s.noShorting ? ", and the broker account is set to refuse that" : ""}.</li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="hold-h" className="mt-10">
+          <h2 id="hold-h" className="text-xl font-bold">What the pilot owns right now</h2>
+          {s.holdings.length === 0 ? (
+            <p className="mt-2 text-ink-soft">Nothing at the moment: all of the money is in cash.</p>
+          ) : (
+            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              {s.holdings.map((h) => (
+                <li key={h.c.caseId} className="rounded border border-rule bg-sheet p-4">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <b className="text-lg">{h.symbol}</b>
+                    <span className="num font-semibold">{money(h.value)}</span>
+                  </p>
+                  <p className="num text-sm text-ink-soft">Your family&apos;s part: {money(h.value * FAMILY_SHARE, 2)}</p>
+                  <p className="mt-2 text-[15px] leading-snug">Bought because: {h.headline}</p>
+                  {h.url && <p className="mt-1 text-sm"><a href={h.url} target="_blank" rel="noreferrer">Read the original announcement</a></p>}
+                  <p className="mt-2 text-sm text-ink-soft">Will be sold by {h.exitOn}, at the latest.</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="done-h" className="mt-10">
+          <h2 id="done-h" className="text-xl font-bold">Finished trades</h2>
+          {s.closedTrades.length === 0 ? (
+            <p className="mt-2 text-ink-soft">None yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-rule rounded border border-rule bg-sheet">
+              {s.closedTrades.map((t) => (
+                <li key={t.c.caseId} className="p-4">
+                  <p className="flex flex-wrap items-baseline justify-between gap-2">
+                    <b>{t.symbol}</b>
+                    <GainLoss value={t.pnl} pct={t.pnlPct} />
+                  </p>
+                  <p className="num mt-1 text-sm text-ink-soft">Bought at {money(t.entryPrice, 2)} a share, sold at {money(t.exitPrice, 2)}, on {fmtDate(new Date(t.closedAt))}.</p>
+                  <p className="mt-1 text-[15px]">{t.reason}.</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <p className="mt-8 text-ink-soft">
           {holding > 0 ? `Right now ${holding} ${holding === 1 ? "trade is" : "trades are"} still open, so today's balance can still move. ` : ""}
           Every trade is sold within three trading days, and the pilot ends with everything sold on 18 December.
         </p>

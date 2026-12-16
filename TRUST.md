@@ -1,27 +1,30 @@
-# Source trust: equal-start maths (section 7)
+# Source trust: equal start (section 7)
 
-**Status:** this is a proposal, and it's what the code runs today (`lib/trust.ts`). The owner confirms or changes the four choices marked **Owner decides**.
+**Status:** the owner's formula, signed off on 16 Dec 2026 (DECISIONS.md, Appendix C). The code is in `lib/trust.ts`, and the tests are in `tests/core.test.ts`.
 
 ## The rules
 
-1. **What trust is about:** a source *and* the kind of news, for example `sec.gov, 8-K` or `fda.gov, regulator`. This follows D2: trust is about the kind of news, so a Form 4 from EDGAR has its own record. **Owner decides:** per kind as well, or per source only?
-2. **Equal start:** every key begins as if it had one right and one wrong case.
-   `trust = (right + 1) / (closed + 2)`, so the start is **0.50** for everyone.
-3. **What "wrong" means:** the stock did **worse than the market** (SPY) over the same hold, from buy to sell. If the market figure is missing, a fall counts as wrong. **Owner decides:** against the market, or a plain fall?
-4. **When trust starts to count:** only after **3 closed cases** for that key. Before then it's recorded and shown, but changes nothing. **Owner decides:** 3?
-5. **What low trust does:** at 3 or more closed cases and trust **below 0.35**, that source and kind of news is **paused**: it can't open new cases. It never changes a score or a size. That avoids paying for the same evidence twice, which D2 warned about. **Owner decides:** pause only, or also lower the size?
-6. **Earning trust back:** nothing is deleted. A paused key's trust goes back up if cases that were already open close well, and the pause lifts as soon as trust is 0.35 or higher.
+1. **What trust is about:** the source's host, for example `sec.gov`, `prnewswire.com` or `fda.gov`.
+2. **Equal start:** every source begins at **T0 = 0.50**.
+3. **Range:** trust is always kept between **0.20 and 0.85**. No source is locked out and none is trusted blindly.
+4. **Update on every close, small fills included:**
+   - return r = (exit price − entry price) / entry price
+   - outcome O = **−1** if the case closed because its reason broke (D8)
+   - otherwise O = clip(r / 0.03, −1, +1), so a ±3% move is a full step
+   - **T_new = clip(T_old + 0.05 × O, 0.20, 0.85)**
+5. **What trust does:** it is shown on every case. When two cases pass the 70/100 mark with the **same score** and compete for the same cash, the more trusted source goes first, and after that the earlier news. Trust **never** changes a score or a size, and never blocks a case.
 
-## Three made-up trades on one key, `globenewswire.com, release`
+## Three made-up trades on `prnewswire.com`
 
-| Trade | Stock | Market (SPY) | Right or wrong? | Closed | Wrong | Trust = (right+1)/(closed+2) | Counts yet? |
-|---|---|---|---|---|---|---|---|
-| Start | — | — | — | 0 | 0 | (0+1)/(0+2) = **0.50** | no |
-| A | −2.0% | −3.0% | right: the stock fell but beat the market | 1 | 0 | (1+1)/(1+2) = **0.67** | no |
-| B | +1.0% | +1.5% | **wrong**: it rose but lagged the market | 2 | 1 | (1+1)/(2+2) = **0.50** | no |
-| C | −4.0% | +0.2% | **wrong** | 3 | 2 | (1+1)/(3+2) = **0.40** | yes, 0.40 ≥ 0.35, still active |
+| Trade | Return r | Reason broke? | O | Trust |
+|---|---|---|---|---|
+| Start | — | — | — | **0.50** |
+| A | +1.5% | no | +1.5 / 3 = **+0.50** | 0.50 + 0.05 × 0.5 = **0.525** |
+| B | +4.0% | no | clip(1.33) = **+1.00** | 0.525 + 0.05 = **0.575** |
+| C | +0.8% | **yes** (new filing contradicts the deal) | **−1.00** | 0.575 − 0.05 = **0.525** |
 
-A fourth wrong trade would give (1+1)/(4+2) = **0.33**. That's below 0.35, so new releases from this wire would be paused.
-A right trade instead would give (2+1)/(4+2) = **0.50**.
+Trade C shows the rule: a trade that ended in a small gain still counts as a full loss of trust if its reason broke.
 
-**Honest expectation for this pilot:** with two or three trading days and holds of three days at most, few keys will reach 3 closed cases. Trust will be **updated** on every close, which meets the section 12 check, but it will rarely **act**.
+## What to expect in this pilot
+
+With two or three sessions and holds of three days at most, each source sees few closes. So trust moves by at most a few steps of 0.05. It will be **updated** on every close, which meets section 12, but it will rarely **decide** anything.

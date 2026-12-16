@@ -40,6 +40,7 @@ vi.mock("../lib/db", () => ({
   },
   newsSeen: async () => false,
   getCache: async () => null,
+  lockHeld: async () => state.lockHeld,
   putCache: async () => {},
 }));
 

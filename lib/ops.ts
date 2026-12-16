@@ -166,5 +166,7 @@ export async function watchdog(runNow: () => Promise<unknown>) {
       await alertOwner("evening report was missing", actions.join("\n"));
     }
   }
+  // The outside check leaves a mark each time, so the owner's board can show it is alive.
+  await db.append({ type: "heartbeat", source: "github", actions }).catch(() => null);
   return { actions, lastRunMinutesAgo: Number.isFinite(sinceRun) ? Math.round(sinceRun) : null };
 }

@@ -1,6 +1,7 @@
 import { RUBRIC } from "@/lib/judge";
 import type { CaseView } from "@/lib/ledger";
 import { loadState, money } from "@/lib/view";
+import { buildReport } from "@/lib/report";
 import { Empty, GainLoss, Masthead, fmtTime } from "../ui";
 
 export const dynamic = "force-dynamic";
@@ -125,18 +126,67 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
 
         <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded border border-rule bg-rule md:grid-cols-5">
           {[
-            ["Completed trades", `${s.trades.count}${s.trades.smallFills ? ` (${s.trades.smallFills} small)` : ""}`],
-            ["Holding now", String(cases.filter((c) => c.status === "open").length)],
+            [`Portfolio (${s.equitySource === "alpaca" ? "Alpaca" : "ledger"})`, money(s.equity)],
+            ["Cash kept", `${money(s.cash)} · ${s.cashPct.toFixed(1)}%`, s.cashPct - s.rules.cashReservePct >= 0 ? `${(s.cashPct - s.rules.cashReservePct).toFixed(1)} pts above the ${s.rules.cashReservePct}% floor` : `below the ${s.rules.cashReservePct}% floor`],
+            ["Completed trades", `${s.trades.count}`, s.trades.smallFills ? `${s.trades.smallFills} filled under 50%` : "none filled under 50%"],
             ["Turned down", String(cases.filter((c) => c.status === "rejected").length)],
-            ["Running cost today", `$${s.costToday.toFixed(2)}`],
-            ["Rules version", `v${s.p.rulesVersion}`],
-          ].map(([k, v]) => (
+            ["AI cost today", `$${s.costToday.toFixed(2)}`, `Sonnet 5.5 · $${s.costTotal.toFixed(2)} so far`],
+          ].map(([k, v, sub]) => (
             <div key={k} className="bg-sheet p-4">
               <dt className="text-sm text-ink-soft">{k}</dt>
               <dd className="mt-1 text-xl font-bold">{v}</dd>
+              {sub && <dd className="mt-0.5 text-xs text-ink-soft">{sub}</dd>}
             </div>
           ))}
         </dl>
+
+        <section aria-label="Rules in force" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded border border-rule bg-sheet px-4 py-3 text-sm">
+          <span className="font-semibold">Rules v{s.p.rulesVersion}</span>
+          <span>Cap <b className="num">{s.rules.capPct}%</b> a stock</span>
+          <span>Trim back to <b className="num">{(s.rules.capPct - 0.5).toFixed(1)}%</b></span>
+          <span>Size <b className="num">{s.rules.minSizePct}–{Math.min(s.rules.maxSizePct, s.rules.capPct - 0.5)}%</b></span>
+          <span>Hold up to <b className="num">{s.rules.maxHoldDays}</b> trading days</span>
+          <span>Friday buys until <b>2:00 pm ET</b></span>
+          <span>Short selling <b className={s.noShorting ? "text-gain" : s.noShorting === false ? "text-loss" : ""}>{s.noShorting === null ? "not checked" : s.noShorting ? "blocked" : "ALLOWED"}</b></span>
+          {s.p.ruleChanges.at(-1) && (
+            <span className="text-ink-soft">Last email change: {Object.entries(s.p.ruleChanges.at(-1)!.after).map(([k, v]) => `${k} → ${v}`).join(", ")}, {fmtTime(new Date(s.p.ruleChanges.at(-1)!.at))}</span>
+          )}
+        </section>
+
+        <section aria-labelledby="pos-h" className="mt-8">
+          <h2 id="pos-h" className="text-lg font-semibold">Open positions</h2>
+          {s.holdings.length === 0 ? (
+            <p className="mt-2 text-sm text-ink-soft">Nothing held right now.</p>
+          ) : (
+            <div className="mt-3 overflow-x-auto rounded border border-rule bg-sheet">
+              <table className="num w-full min-w-[760px] text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-ink-soft">
+                    <th className="px-4 py-2 font-normal">Stock</th><th className="font-normal">Bought</th><th className="font-normal">Hold day</th>
+                    <th className="text-right font-normal">Weight</th><th className="text-right font-normal">Not yet sold</th><th className="px-4 font-normal">Sells</th><th className="pr-4 font-normal">Evidence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.holdings.map((h) => (
+                    <tr key={h.c.caseId} className="border-t border-rule align-top">
+                      <td className="px-4 py-2.5"><b>{h.symbol}</b><span className="block text-xs text-ink-soft">{h.qty} sh @ {money(h.entryPrice, 2)}</span></td>
+                      <td className="py-2.5">{h.openedOn}</td>
+                      <td className="py-2.5">Day {h.holdDay} of {s.rules.maxHoldDays}</td>
+                      <td className={`py-2.5 text-right ${h.weightPct > s.rules.capPct - 0.5 ? "text-loss" : ""}`}>{h.weightPct.toFixed(1)}%</td>
+                      <td className="py-2.5 text-right"><GainLoss value={h.pnl} pct={h.pnlPct} /></td>
+                      <td className="px-4 py-2.5">{h.exitOn}<span className="block text-xs text-ink-soft">{h.exitPlan}</span></td>
+                      <td className="max-w-[16rem] py-2.5 pr-4">{h.url ? <a href={h.url} target="_blank" rel="noreferrer">{new URL(h.url).hostname.replace(/^www\./, "")}</a> : "—"}<span className="block truncate text-xs text-ink-soft">{h.headline}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <details className="mt-3 rounded border border-rule bg-sheet">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-accent">Preview tonight&apos;s evening report</summary>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-rule px-4 py-3 font-sans text-[13px] leading-relaxed">{buildReport({ p: s.p, equity: s.equity, lastEquity: s.lastEquity, dateIst: new Date().toISOString().slice(0, 10), missedRuns: 0, kind: "evening" }).text}</pre>
+          </details>
+        </section>
         {closed.length > 0 && (
           <p className="mt-3 text-sm text-ink-soft">
             Closed cases together: <GainLoss value={realised} /> across {closed.length}, {closed.filter((c) => (c.closed?.pnl ?? 0) < 0).length} of them losses.
@@ -188,14 +238,14 @@ export default async function Karthik({ searchParams }: PageProps<"/karthik">) {
 
             <section className="rounded border border-rule bg-sheet p-4">
               <h2 className="font-semibold">Source trust</h2>
-              <p className="mt-1 text-sm text-ink-soft">Every source starts equal at 0.50. Trust only affects decisions after 3 closed cases.</p>
+              <p className="mt-1 text-sm text-ink-soft">Every source starts at 0.50 and moves 0.05 × the trade&apos;s outcome, kept between 0.20 and 0.85. It only breaks ties between cases that pass.</p>
               {s.trust.length === 0 ? <p className="mt-2 text-sm">No closed cases yet.</p> : (
                 <table className="num mt-3 w-full text-sm">
-                  <thead><tr className="text-left text-xs text-ink-soft"><th className="font-normal">Source and kind</th><th className="text-right font-normal">Trust</th><th className="text-right font-normal">Wrong/closed</th></tr></thead>
+                  <thead><tr className="text-left text-xs text-ink-soft"><th className="font-normal">Source</th><th className="text-right font-normal">Trust</th><th className="text-right font-normal">Losses/closed</th></tr></thead>
                   <tbody>
                     {s.trust.map((t) => (
                       <tr key={t.key} className="border-t border-rule">
-                        <td className="py-1.5">{t.key.replace("|", ", ")}{t.suspended && <span className="text-loss"> (paused)</span>}</td>
+                        <td className="py-1.5">{t.key}</td>
                         <td className="py-1.5 text-right font-semibold">{t.score.toFixed(2)}</td>
                         <td className="py-1.5 text-right">{t.wrong}/{t.closed}</td>
                       </tr>

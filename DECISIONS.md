@@ -708,3 +708,38 @@ example 3:30 pm New York time), retried at each run until it's filled. The outsi
 watches for it. This puts back the "late run" risk that `cls` was meant to remove, so the D12 watchdog becomes essential.
 
 **Hosting, database, email:** see the D14 options.
+
+
+## Appendix C. Owner sign-off, 16 Dec 2026
+
+**Pilot and grading:**
+- Submission: Wed 16 Dec 2026.
+- Live window: Wed 16 to Fri 18 Dec, closing 4:00 pm ET (2:30 am IST, 19 Dec).
+- Friday buy cutoff: 2:00 pm ET (12:30 am IST). Everything still open is sold at Friday's close.
+- Capital: $100,000 paper on Alpaca, `no_shorting` on, 10% cash floor.
+- Volume: a realistic handful of well-supported trades, not a forced 20.
+- Instructions and reports: `squad_1@pg27.mesaschool.co`.
+
+**Operations and risk:**
+- **Sizing:** 5–8% scaled from a pass at 70/100 or more. 10% hard cap, trim back to 9.5%, and the largest buy is clamped to the cap minus 0.5%.
+- **Exits:** sell when verified new facts contradict the reason (thesis break). Otherwise the Day 3 close: `cls` whole shares if paper supports it, else a 3:30 pm ET market sell.
+- **Re-entry:** one open position per stock. No same-day re-entry, and a new catalyst after the exit is needed, on a later trading day.
+- **Small fills:** every closed case counts, fills under 50% of the plan are labelled, and they update source trust.
+- **Email rules:**
+  - Bounded number changes and restriction or schedule rules, from `squad_1@pg27.mesaschool.co` only.
+  - The email must pass SPF, DKIM and DMARC, or show DMARC "gray" with SPF or DKIM passing.
+  - Ambiguous emails are logged and change nothing, and automatic mail gets no reply.
+- **Failure and watchdog:** duplicate runs are blocked by a lock. A late run places no new buys. A GitHub Actions check runs at :07, :17, :27, :37, :47 and :57, restarts missed runs, and sends a fallback report to `squad_1@pg27.mesaschool.co`.
+- **Final value:** Alpaca's account equity at Friday 18 Dec's close.
+
+**Where the build differs from this sign-off, and why:**
+1. **Duplicate runs are blocked by a lock table, not a Postgres advisory lock.** Neon's serverless driver sends each query over HTTP, so an advisory lock would be released the moment the query returns.
+2. **"Late" depends on the plan.** It is 30 minutes on Vercel Pro. On Hobby it is a 45-minute gap since the previous run, because Hobby schedules can drift 15 minutes.
+
+**Source trust (replaces the provisional maths, see TRUST.md):**
+- Every source starts at 0.50 and is kept between 0.20 and 0.85.
+- On each close, the outcome is −1 if the reason broke. Otherwise it is the trade's return divided by 3%, kept between −1 and +1.
+- New trust = old trust + 0.05 × outcome, then kept between 0.20 and 0.85.
+- Trust is per source (host). It is shown on every case and only breaks ties between cases that pass and compete for the same cash. Size always comes from the rubric score.
+
+**Still open:** Part A of OWNER_WORKSHEET.md asks for one reason per decision in the owner's own words, which this sign-off doesn't replace. Section 12 asks the owner to explain every line without opening the file.

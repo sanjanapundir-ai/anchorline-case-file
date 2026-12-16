@@ -18,7 +18,7 @@ export function Masthead({ here, state, sample }: { here: "home" | "karthik" | "
       )}
       <p className="border-b border-rule bg-paper px-4 py-1.5 text-center text-[13px] text-ink-soft">
         Course submission: Wed 16 Dec 2026. The pilot runs on its own until Fri 18 Dec, 4:00 pm ET (2:30 am IST), then sells everything at the close.
-        {process.env.INBOUND_ADDRESS ? <> Rule changes by email: <span className="font-medium text-ink">{process.env.INBOUND_ADDRESS}</span></> : null}
+        {state.inbound ? <> Rule changes by email: <span className="font-medium text-ink">{state.inbound}</span></> : null}
       </p>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
         <Link href={`/${q}`} className="mr-auto no-underline">
@@ -43,14 +43,29 @@ export function Masthead({ here, state, sample }: { here: "home" | "karthik" | "
   );
 }
 
+export function ReconPill({ state }: { state: ViewState }) {
+  const r = state.recon.status;
+  const look = r === "exact" ? "border-gain text-gain" : r === "flagged" ? "border-loss bg-loss text-white" : "border-rule text-ink-soft";
+  const word = r === "exact" ? "Ledger matches Alpaca" : r === "flagged" ? "Ledger differs from Alpaca" : "Ledger not yet checked";
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${look}`} title="Section 12: the ledger is compared with Alpaca after every run">
+      <span aria-hidden>{r === "exact" ? "✓" : r === "flagged" ? "!" : "○"}</span>
+      {word}
+    </span>
+  );
+}
+
 export function Status({ state }: { state: ViewState }) {
   const last = state.lastRunAt ? new Date(state.lastRunAt) : null;
   return (
+    <div className="flex flex-col items-start gap-1.5 sm:items-end">
+    <ReconPill state={state} />
     <p className="text-sm text-ink-soft">
       <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${state.ordersOn ? "bg-gain" : "bg-ink-soft"}`} aria-hidden />
       {state.ordersOn ? "Orders on (paper account)" : "Orders off: dry run"}
       {last && <span className="block text-xs">Last run {fmtTime(last)}</span>}
     </p>
+    </div>
   );
 }
 
@@ -84,4 +99,9 @@ export function Empty({ title, children }: { title: string; children: React.Reac
       <p className="mx-auto mt-2 max-w-prose text-ink-soft">{children}</p>
     </div>
   );
+}
+
+export function fmtBoth(d: Date) {
+  const ny = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(d);
+  return `${ny} ET · ${fmtTime(d)}`;
 }

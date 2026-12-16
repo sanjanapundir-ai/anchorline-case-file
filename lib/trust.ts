@@ -1,28 +1,35 @@
-// Source trust (section 7). Provisional rules, see TRUST.md:
-// - Trust is tracked per source AND kind of news, e.g. "sec.gov|8-K" (D2: trust is about the kind).
-// - Every key starts equal: 1 win, 1 loss of "imaginary" evidence, so trust = 0.50.
-// - "Wrong" = the stock did worse than the market (SPY) over the same hold.
-// - Trust only changes decisions after MIN_CLOSED closed cases.
-// - Below SUSPEND_BELOW, that source+kind can't open new cases. It earns trust back as
-//   cases already open close well; nothing is ever deleted.
+// Source trust (section 7), owner's formula of 16 Dec 2026 (TRUST.md):
+// - Every source starts at T0 = 0.50 and stays within [0.20, 0.85].
+// - On each close (small fills included): outcome O = -1 if the case closed because its reason
+//   broke, otherwise O = clip(r / 0.03, -1, +1), where r is the trade's return.
+// - T_new = clip(T_old + 0.05 * O, 0.20, 0.85).
+// - Trust never sizes a trade and never blocks one: it breaks ties between cases that pass,
+//   when they compete for the same cash.
 
-export const MIN_CLOSED = 3;
-export const SUSPEND_BELOW = 0.35;
+export const T0 = 0.5;
+export const T_MIN = 0.2;
+export const T_MAX = 0.85;
+export const STEP = 0.05;
+export const FULL_MOVE = 0.03;
 
-export function trustScore(closed: number, wrong: number): number {
-  const right = closed - wrong;
-  return (right + 1) / (closed + 2);
+const clip = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+
+/** r is a fraction (0.02 = +2%). */
+export function outcome(r: number, thesisBreak: boolean): number {
+  return thesisBreak ? -1 : clip(r / FULL_MOVE, -1, 1);
 }
 
+export function nextTrust(old: number, o: number): number {
+  return Math.round(clip(old + STEP * o, T_MIN, T_MAX) * 10000) / 10000;
+}
+
+/** Trust is per source (the host), e.g. "sec.gov". Older keys "host|kind" map to the host. */
+export const sourceOf = (trustKey: string) => trustKey.split("|")[0];
+
+export type TrustRecord = { score: number; closed: number; wrong: number; lastOutcome: number | null };
+export const fresh = (): TrustRecord => ({ score: T0, closed: 0, wrong: 0, lastOutcome: null });
+
+/** For the record only: did the stock do worse than the market (SPY) over the hold? */
 export function isWrong(returnPct: number, marketReturnPct: number | null): boolean {
-  // If the market figure is missing, fall back to "the stock fell".
   return marketReturnPct === null ? returnPct < 0 : returnPct < marketReturnPct;
-}
-
-export function trustStatus(t: { closed: number; wrong: number } | undefined) {
-  const closed = t?.closed ?? 0;
-  const wrong = t?.wrong ?? 0;
-  const score = trustScore(closed, wrong);
-  const active = closed >= MIN_CLOSED;
-  return { score, closed, wrong, active, suspended: active && score < SUSPEND_BELOW };
 }

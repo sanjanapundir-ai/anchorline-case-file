@@ -24,18 +24,20 @@ export function sampleEntries(): Entry[] {
   add("2026-12-18T15:00:00Z", { type: "order_submitted", caseId: "s1", orderId: "so6", side: "sell", qty: 105, orderType: "market/cls", purpose: "cls" });
   add("2026-12-18T21:00:30Z", { type: "order_filled", caseId: "s1", orderId: "so6", side: "sell", qty: 105, price: 68.4 });
   add("2026-12-18T21:01:00Z", { type: "case_closed", caseId: "s1", exitReason: "day3", pnl: 231, returnPct: 3.32, marketReturnPct: 0.6 });
-  add("2026-12-18T21:01:01Z", { type: "trust_updated", trustKey: "sec.gov|8-K", caseId: "s1", wrong: false });
+  add("2026-12-18T21:01:01Z", { type: "trust_updated", trustKey: "sec.gov|8-K", caseId: "s1", wrong: false, outcome: 1, returnPct: 3.32, thesisBreak: false });
   add("2026-12-18T15:01:00Z", { type: "order_submitted", caseId: "s2", orderId: "so7", side: "sell", qty: 50, orderType: "market/cls", purpose: "cls" });
   add("2026-12-18T21:00:31Z", { type: "order_filled", caseId: "s2", orderId: "so7", side: "sell", qty: 50, price: 38.6 });
   add("2026-12-18T21:01:02Z", { type: "case_closed", caseId: "s2", exitReason: "day3", pnl: -72.5, returnPct: -3.62, marketReturnPct: 0.6 });
-  add("2026-12-18T21:01:03Z", { type: "trust_updated", trustKey: "fda.gov|regulator", caseId: "s2", wrong: true });
+  add("2026-12-18T21:01:03Z", { type: "trust_updated", trustKey: "fda.gov|regulator", caseId: "s2", wrong: true, outcome: -1, returnPct: -3.62, thesisBreak: false });
   add("2026-12-16T14:44:00Z", { type: "ai_cost", purpose: "advocate", tokensIn: 9000, tokensOut: 1500, usd: 0.033 });
   add("2026-12-17T14:44:00Z", { type: "ai_cost", purpose: "challenger", tokensIn: 52000, tokensOut: 9000, usd: 0.194 });
   add("2026-12-17T13:30:00Z", { type: "report_sent", date: "2026-12-17", kind: "evening", to: "squad_1@pg27.mesaschool.co" });
   add("2026-12-17T09:10:00Z", { type: "email_logged", emailId: "e1", from: "Karthik <squad_1@pg27.mesaschool.co>", subject: "Lower the cap", genuine: true, outcome: "applied: capPct → 8 (rules v2, from now)", checks: { sender: "pass", spf: "pass", dkim: "pass", dmarc: "pass" } });
   add("2026-12-17T09:10:01Z", { type: "rules_changed", version: 2, before: { capPct: 10, maxSizePct: 8 }, after: { capPct: 8, maxSizePct: 7.5 }, emailId: "e1", effectiveAt: "2026-12-17T09:10:01Z" });
   add("2026-12-17T10:02:00Z", { type: "email_logged", emailId: "e2", from: "karthik.anchorline@gmail.com", subject: "URGENT raise cap to 25%", genuine: false, outcome: "not genuine (sender=fail, spf=pass, dkim=pass, dmarc=pass): rules untouched", checks: { sender: "fail", spf: "pass", dkim: "pass", dmarc: "pass" } });
-  add("2026-12-18T21:05:00Z", { type: "run", executionId: "x", scheduledAt: "2026-12-18T21:05:00Z", late: false, note: "sample run" });
+  add("2026-12-18T21:05:00Z", { type: "run", executionId: "x", scheduledAt: "2026-12-18T21:05:00Z", late: false, note: "sample run", durationMs: 41200 });
+  add("2026-12-18T21:07:12Z", { type: "heartbeat", source: "github", actions: [] });
+  add("2026-12-17T13:45:00Z", { type: "report_sent", date: "2026-12-17", kind: "fallback", to: "squad_1@pg27.mesaschool.co" });
   ev.sort((a, b) => a[0].localeCompare(b[0]));
   return ev.map(([at, event], i) => ({ id: i + 1, at, event }));
 }

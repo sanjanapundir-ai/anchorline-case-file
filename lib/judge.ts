@@ -142,8 +142,9 @@ export function trimQty(qty: number, price: number, equity: number, rules: RuleS
 }
 
 /** Section 10: two good cases, cash for one. Highest score first, then earliest news. */
-export function rankCases<T extends { score: number; publishedAt: string }>(cases: T[]): T[] {
-  return [...cases].sort((a, b) => b.score - a.score || a.publishedAt.localeCompare(b.publishedAt));
+/** Highest score first; on a tie, the more trusted source (section 7); then the earliest news. */
+export function rankCases<T extends { score: number; publishedAt: string; trust?: number }>(cases: T[]): T[] {
+  return [...cases].sort((a, b) => b.score - a.score || (b.trust ?? 0.5) - (a.trust ?? 0.5) || a.publishedAt.localeCompare(b.publishedAt));
 }
 
 /** D9: re-entry only from the next trading day, and only on news published after the exit. */

@@ -3,7 +3,7 @@ import { DEFAULT_RULES, assertPaper } from "../lib/config";
 import { replay, completedTrades, type Entry } from "../lib/ledger";
 import { applyChange, planBuy, quoteFound, rankCases, reentryAllowed, scoreCase, sizePct, trimQty, type Marks } from "../lib/judge";
 import { dayN, nyInstant, previousClose } from "../lib/time";
-import { trustScore, trustStatus, isWrong } from "../lib/trust";
+import { isWrong, nextTrust, outcome } from "../lib/trust";
 
 const CAL = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"];
 
@@ -153,16 +153,26 @@ describe("clock (D3, D7, holidays)", () => {
   });
 });
 
-describe("trust (section 7)", () => {
-  it("starts every source equal at 0.50 and acts only after 3 closed cases", () => {
-    expect(trustScore(0, 0)).toBe(0.5);
-    expect(trustStatus({ closed: 2, wrong: 2 }).suspended).toBe(false);
-    expect(trustStatus({ closed: 3, wrong: 3 }).suspended).toBe(true); // 1/5 = 0.2
-    expect(trustStatus({ closed: 3, wrong: 2 }).suspended).toBe(false); // 2/5 = 0.4
+describe("trust (section 7, owner's formula)", () => {
+  it("starts equal and moves by 0.05 x outcome, clipped to [0.20, 0.85]", () => {
+    expect(outcome(0.015, false)).toBeCloseTo(0.5); // +1.5% is half a full move
+    expect(outcome(0.09, false)).toBe(1); // capped
+    expect(outcome(0.05, true)).toBe(-1); // reason broke beats a gain
+    expect(nextTrust(0.5, 1)).toBe(0.55);
+    expect(nextTrust(0.84, 1)).toBe(0.85);
+    expect(nextTrust(0.22, -1)).toBe(0.2);
+    expect(isWrong(-2, -3)).toBe(false);
   });
-  it("wrong means worse than the market", () => {
-    expect(isWrong(-1, -3)).toBe(false);
-    expect(isWrong(2, 3)).toBe(true);
+  it("replays per source, keeping old host|kind keys under the host", () => {
+    const p = replay([
+      { id: 1, at: at(0), event: { type: "trust_updated", trustKey: "sec.gov|8-K", caseId: "a", wrong: false, outcome: 0.5 } },
+      { id: 2, at: at(1), event: { type: "trust_updated", trustKey: "sec.gov|earnings", caseId: "b", wrong: true, outcome: -1 } },
+    ] as Entry[]);
+    expect(p.trust["sec.gov"]).toMatchObject({ closed: 2, wrong: 1, score: 0.475 });
+  });
+  it("uses trust only to break a tie", () => {
+    const r = rankCases([{ score: 80, publishedAt: "a", trust: 0.4 }, { score: 80, publishedAt: "b", trust: 0.6 }, { score: 85, publishedAt: "c", trust: 0.2 }]);
+    expect(r.map((x) => x.publishedAt)).toEqual(["c", "b", "a"]);
   });
 });
 

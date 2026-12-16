@@ -1,3 +1,4 @@
+import { fresh as freshTrust, nextTrust, sourceOf, type TrustRecord } from "./trust";
 // Append-only case ledger (section 5). Nothing is edited or deleted: a correction is a new
 // entry whose `corrects` points at the old one. Portfolio, report and dashboard are all
 // worked out from replay(), so they can't disagree.
@@ -16,13 +17,14 @@ export type LedgerEvent =
   | { type: "cls_unsupported"; reason: string }
   | { type: "opening_balance"; cash: number; note: string }
   | { type: "audit_flag"; check: string; ledger: number; alpaca: number; diff: number; detail?: string }
-  | { type: "trust_updated"; trustKey: string; caseId: string; wrong: boolean }
+  | { type: "trust_updated"; trustKey: string; caseId: string; wrong: boolean; outcome?: number; returnPct?: number; thesisBreak?: boolean }
   | { type: "rules_changed"; version: number; before: Record<string, unknown>; after: Record<string, unknown>; emailId: string; effectiveAt: string }
   | { type: "email_logged"; emailId: string; from: string; subject: string; genuine: boolean; outcome: string; checks: Record<string, string> }
   | { type: "report_sent"; date: string; kind: "evening" | "fallback" | "final"; to: string }
   | { type: "email_sent"; to: string; purpose: "reply" | "alert"; inReplyTo?: string }
   | { type: "ai_cost"; purpose: string; caseId?: string; tokensIn: number; tokensOut: number; usd: number }
-  | { type: "run"; executionId: string; scheduledAt: string; late: boolean; note: string }
+  | { type: "run"; executionId: string; scheduledAt: string; late: boolean; note: string; durationMs?: number }
+  | { type: "heartbeat"; source: "github"; actions: string[] }
   | { type: "correction"; corrects: number; note: string; replacement?: LedgerEvent };
 
 export type Entry = { id: number; at: string; event: LedgerEvent };
@@ -51,13 +53,14 @@ export type Portfolio = {
   cases: CaseView[];
   rulesVersion: number;
   aiCostByDay: Record<string, number>;
-  trust: Record<string, { closed: number; wrong: number }>;
+  trust: Record<string, TrustRecord>;
   reports: (Extract<LedgerEvent, { type: "report_sent" }> & { at: string })[];
   sends: { at: string; kind: string }[];
   runs: (Extract<LedgerEvent, { type: "run" }> & { at: string })[];
   clsUnsupported: boolean;
   openingSet: boolean;
   auditFlags: (Extract<LedgerEvent, { type: "audit_flag" }> & { at: string })[];
+  heartbeats: (Extract<LedgerEvent, { type: "heartbeat" }> & { at: string })[];
   emails: (Extract<LedgerEvent, { type: "email_logged" }> & { at: string })[];
   ruleChanges: (Extract<LedgerEvent, { type: "rules_changed" }> & { at: string })[];
 };
@@ -68,7 +71,7 @@ export function replay(entries: Entry[]): Portfolio {
   for (const e of entries) {
     if (e.event.type === "correction") corrected.set(e.event.corrects, e.event.replacement ?? null);
   }
-  const p: Portfolio = { cash: START_CASH, positions: {}, cases: [], rulesVersion: 1, aiCostByDay: {}, trust: {}, reports: [], sends: [], runs: [], emails: [], ruleChanges: [], clsUnsupported: false, openingSet: false, auditFlags: [] };
+  const p: Portfolio = { cash: START_CASH, positions: {}, cases: [], rulesVersion: 1, aiCostByDay: {}, trust: {}, reports: [], sends: [], runs: [], emails: [], ruleChanges: [], clsUnsupported: false, openingSet: false, auditFlags: [], heartbeats: [] };
   const byId = new Map<string, CaseView>();
   const getCase = (caseId: string, symbol = "?"): CaseView => {
     let c = byId.get(caseId);
@@ -162,9 +165,12 @@ export function replay(entries: Entry[]): Portfolio {
         getCase(ev.caseId).flags.push(ev.note);
         break;
       case "trust_updated": {
-        const t = (p.trust[ev.trustKey] ??= { closed: 0, wrong: 0 });
+        const t = (p.trust[sourceOf(ev.trustKey)] ??= freshTrust());
+        const o = ev.outcome ?? (ev.wrong ? -1 : 1);
         t.closed += 1;
-        if (ev.wrong) t.wrong += 1;
+        if (o < 0) t.wrong += 1;
+        t.score = nextTrust(t.score, o);
+        t.lastOutcome = o;
         break;
       }
       case "rules_changed":
@@ -196,6 +202,9 @@ export function replay(entries: Entry[]): Portfolio {
         break;
       case "cls_unsupported":
         p.clsUnsupported = true;
+        break;
+      case "heartbeat":
+        p.heartbeats.push({ ...ev, at: entry.at });
         break;
       case "audit_flag":
         p.auditFlags.push({ ...ev, at: entry.at });

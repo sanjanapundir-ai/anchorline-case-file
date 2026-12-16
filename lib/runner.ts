@@ -7,8 +7,10 @@ import { replay, type CaseView, type LedgerEvent, type Portfolio } from "./ledge
 import { collect, htmlToText, openEvidence, openLink, type Candidate } from "./clerk";
 import { advocate, challenger, exitCheck } from "./ai";
 import { hostOf, consistencyMark, entryMark, freshnessMark, planBuy, quoteFound, rankCases, reentryAllowed, scoreCase, sizePct, sourceMark, trimQty, type Marks } from "./judge";
-import { dayN, isRegularHours, minutesSinceOpen, nyDate, nyParts, previousClose, type Calendar } from "./time";
-import { isWrong, trustStatus } from "./trust";
+import { isRegularHours, minutesSinceOpen, nyDate, nyParts, previousClose, type Calendar } from "./time";
+import { T0, isWrong, outcome, sourceOf } from "./trust";
+import { compareWithAlpaca, exitDate } from "./exits";
+export { compareWithAlpaca };
 
 type Log = string[];
 
@@ -28,14 +30,6 @@ async function rec(ev: LedgerEvent) {
   await db.append(ev);
 }
 
-function exitDate(c: CaseView, cal: Calendar, rules: RuleSet): string {
-  const opened = nyDate(new Date(c.openedAt!));
-  const openDay = cal.includes(opened) ? opened : cal.find((d) => d > opened) ?? opened;
-  let d = dayN(openDay, rules.maxHoldDays, cal);
-  if (rules.finalCloseDate < d) d = rules.finalCloseDate;
-  if (rules.exitBy && rules.exitBy < d) d = rules.exitBy;
-  return d;
-}
 
 async function syncOrders(p: Portfolio, rules: RuleSet, now: Date, log: Log) {
   const live = p.cases.flatMap((c) => c.orders.filter((o) => !o.done && !o.dryRun).map((o) => ({ c, o })));
@@ -87,7 +81,9 @@ async function closeFinished(p: Portfolio, log: Log) {
     const lastExit = [...c.orders].reverse().find((o) => o.side === "sell");
     const exitReason = lastExit?.purpose === "exit" ? "reason_broke" : lastExit?.purpose === "cls" ? "day3" : lastExit?.purpose ?? "day3";
     await rec({ type: "case_closed", caseId: c.caseId, exitReason, pnl, returnPct, marketReturnPct });
-    await rec({ type: "trust_updated", trustKey: c.opened!.trustKey, caseId: c.caseId, wrong: isWrong(returnPct, marketReturnPct) });
+    const thesisBreak = c.flags.some((f) => f.startsWith("reason broke"));
+    const o = outcome(returnPct / 100, thesisBreak);
+    await rec({ type: "trust_updated", trustKey: c.opened!.trustKey, caseId: c.caseId, wrong: isWrong(returnPct, marketReturnPct), outcome: o, returnPct, thesisBreak });
     log.push(`${c.symbol}: closed ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`);
   }
 }
@@ -211,7 +207,6 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
     if (p.cases.some((x) => (x.status === "open" || x.status === "dry") && x.symbol === c.symbol && x.openedAt && nyDate(new Date(x.openedAt)) === today)) continue;
     const lastClosed = p.cases.filter((x) => x.symbol === c.symbol && x.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0];
     if (!reentryAllowed({ lastExitAt: lastClosed ? new Date(lastClosed.closedAt!) : null, lastExitDate: lastClosed ? nyDate(new Date(lastClosed.closedAt!)) : null, today, publishedAt: c.publishedAt })) continue;
-    if (trustStatus(p.trust[`${c.source}|${c.kind}`]).suspended) continue;
     if (await db.newsSeen(c.newsId)) continue;
     fresh.push(c);
     if (fresh.length >= MAX_CASES_PER_RUN) break;
@@ -280,7 +275,8 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
   }
 
   let committed = pendingBuyCash;
-  for (const j of rankCases(passed)) {
+  const trustOf = (src: string) => p.trust[sourceOf(src)]?.score ?? T0;
+  for (const j of rankCases(passed.map((x) => ({ ...x, trust: trustOf(x.c.source) })))) {
     const size = sizePct(j.score, rules, j.c.backup ? rules.backupPassMark : rules.passMark);
     const plan = planBuy({ sizePct: size, equity: acct.equity, cash: acct.cash, pendingBuyCash: committed, lastPrice: j.last, limitBufferPct: LIMIT_BUFFER_PCT, rules, heldSymbols: held, symbol: j.c.symbol });
     if (!plan.ok) {
@@ -308,6 +304,7 @@ async function newCases(p: Portfolio, rules: RuleSet, cal: Calendar, now: Date, 
 export async function runOnce(opts: { executionId: string; scheduledAt: Date; now?: Date }) {
   assertPaper(process.env.ALPACA_BASE_URL);
   const now = opts.now ?? new Date();
+  const started = Date.now();
   const log: Log = [];
   if (!(await db.firstTimeExecution(opts.executionId))) return { skipped: "duplicate execution" };
   const holder = `${opts.executionId}-${Math.random().toString(36).slice(2)}`;
@@ -348,7 +345,7 @@ export async function runOnce(opts: { executionId: string; scheduledAt: Date; no
       for (const f of flags) await rec(f);
       if (flags.length) log.push(`AUDIT: ${flags.map((f) => `${f.check} off by ${f.diff.toFixed(2)}`).join("; ")}`);
     }
-    await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late, note: log.join(" | ").slice(0, 2000) });
+    await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late, note: log.join(" | ").slice(0, 2000), durationMs: Date.now() - started });
     return { ok: true, late, log };
   } catch (e) {
     await rec({ type: "run", executionId: opts.executionId, scheduledAt: opts.scheduledAt.toISOString(), late: lateFlag, note: `ERROR: ${(e as Error).message}`.slice(0, 2000) }).catch(() => null);
@@ -358,31 +355,9 @@ export async function runOnce(opts: { executionId: string; scheduledAt: Date; no
   }
 }
 
-type AuditFlag = Extract<LedgerEvent, { type: "audit_flag" }>;
-
-/** Pure comparison, so it can be tested: any difference above $0.00 (or one share) is flagged. */
-export function compareWithAlpaca(
-  ledger: { cash: number; positions: Record<string, { qty: number }> },
-  alpaca: { cash: number; equity: number; positions: { symbol: string; qty: number; market_value: number }[] },
-): AuditFlag[] {
-  const flags: AuditFlag[] = [];
-  const cents = (n: number) => Math.round(n * 100) / 100;
-  const cashDiff = cents(ledger.cash - alpaca.cash);
-  if (Math.abs(cashDiff) > 0) flags.push({ type: "audit_flag", check: "cash", ledger: cents(ledger.cash), alpaca: cents(alpaca.cash), diff: cashDiff });
-  const symbols = new Set([...Object.keys(ledger.positions).filter((k) => ledger.positions[k].qty !== 0), ...alpaca.positions.map((p) => p.symbol)]);
-  for (const sym of symbols) {
-    const l = ledger.positions[sym]?.qty ?? 0;
-    const a = alpaca.positions.find((p) => p.symbol === sym)?.qty ?? 0;
-    if (l !== a) flags.push({ type: "audit_flag", check: `shares ${sym}`, ledger: l, alpaca: a, diff: l - a });
-  }
-  const ledgerEquity = cents(ledger.cash + alpaca.positions.reduce((s, p) => s + p.market_value, 0));
-  const eqDiff = cents(ledgerEquity - alpaca.equity);
-  if (Math.abs(eqDiff) > 0) flags.push({ type: "audit_flag", check: "equity", ledger: ledgerEquity, alpaca: cents(alpaca.equity), diff: eqDiff, detail: "ledger cash + Alpaca market value vs Alpaca equity" });
-  return flags;
-}
 
 /** Section 12: the ledger must match Alpaca. Runs at the end of every run with orders on. */
-export async function reconcileWithAlpaca(): Promise<AuditFlag[]> {
+export async function reconcileWithAlpaca() {
   const p = replay(await db.allEntries());
   const [a, pos] = await Promise.all([broker.account(), broker.positions()]);
   return compareWithAlpaca(p, {
