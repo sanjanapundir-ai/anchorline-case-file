@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { MODEL, PRICE_IN, PRICE_OUT } from "./config";
+import { MODEL, OPENROUTER_MODEL, PRICE_IN, PRICE_OUT } from "./config";
 
 const client = () => new Anthropic();
 
@@ -44,7 +44,44 @@ export type Challenger = z.infer<typeof ChallengerSchema>;
 const ExitSchema = z.object({ breaksReason: z.boolean(), quoteOld: z.string(), quoteNew: z.string(), note: z.string() });
 export type ExitCheck = z.infer<typeof ExitSchema>;
 
+/** Same Sonnet 5.5, same price, routed through OpenRouter when OPENROUTER_API_KEY is set (D15). */
+async function askOpenRouter<T>(system: string, user: string, schema: z.ZodType<T>, maxTokens: number): Promise<{ out: T; usage: Usage }> {
+  const jsonSchema = z.toJSONSchema(schema) as Record<string, unknown>;
+  delete jsonSchema.$schema;
+  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "X-Title": "The Case File" },
+    body: JSON.stringify({
+      model: process.env.OPENROUTER_MODEL || OPENROUTER_MODEL,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: `${system}\nReply with JSON only, exactly matching the schema.` },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: jsonSchema } },
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const body = await r.text();
+  if (!r.ok) throw new Error(`OpenRouter ${r.status}: ${body.slice(0, 200)}`);
+  const data = JSON.parse(body) as {
+    choices?: { finish_reason?: string; message?: { content?: string; refusal?: string | null } }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const choice = data.choices?.[0];
+  if (!choice || choice.message?.refusal || choice.finish_reason === "content_filter") throw new Error("AI refused (D12: no case)");
+  const text = (choice.message?.content ?? "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  let parsed: T;
+  try {
+    parsed = schema.parse(JSON.parse(text));
+  } catch {
+    throw new Error(`AI output did not parse (stop: ${choice.finish_reason})`);
+  }
+  return { out: parsed, usage: usage({ input_tokens: data.usage?.prompt_tokens ?? 0, output_tokens: data.usage?.completion_tokens ?? 0 }) };
+}
+
 async function ask<T>(system: string, user: string, schema: z.ZodType<T>, maxTokens = 4000): Promise<{ out: T; usage: Usage }> {
+  if (process.env.OPENROUTER_API_KEY) return askOpenRouter(system, user, schema, maxTokens);
   const res = await client().messages.parse({
     model: MODEL,
     max_tokens: maxTokens,

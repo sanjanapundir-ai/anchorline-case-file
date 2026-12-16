@@ -2,7 +2,6 @@
 # take out both. Every 10 minutes, off the hour, 13:00-22:59 UTC on weekdays, which covers US
 # market hours (9:30 am-4 pm ET) and the IST evening report (7:00 pm IST = 13:30 UTC).
 # On Vercel Hobby it is the main run trigger; on Pro it is the watchdog and fallback reporter.
-# Move this file to .github/workflows/ once the GitHub login has the `workflow` scope.
 name: pilot-watchdog
 on:
   schedule:

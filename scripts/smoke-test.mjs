@@ -86,7 +86,24 @@ await check("Neon: database", async () => {
   return `connected; ledger has ${c[0].n} entries`;
 });
 
-await check("Anthropic: Sonnet 5.5 structured output", async () => {
+await check("AI: Sonnet 5.5 structured output", async () => {
+  if (env.OPENROUTER_API_KEY) {
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: env.OPENROUTER_MODEL || "anthropic/claude-sonnet-5.5",
+        max_tokens: 200,
+        messages: [{ role: "user", content: 'Reply with ok=true and word="ready".' }],
+        response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: { type: "object", properties: { ok: { type: "boolean" }, word: { type: "string" } }, required: ["ok", "word"], additionalProperties: false } } },
+      }),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`OpenRouter ${r.status}: ${t.slice(0, 160)}`);
+    const d = JSON.parse(t);
+    const out = JSON.parse(d.choices[0].message.content);
+    return `via OpenRouter, parsed ${JSON.stringify(out)}; ${d.usage?.prompt_tokens}+${d.usage?.completion_tokens} tokens`;
+  }
   need("ANTHROPIC_API_KEY");
   const client = new Anthropic();
   const res = await client.messages.parse({

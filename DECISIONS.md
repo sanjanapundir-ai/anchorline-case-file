@@ -743,3 +743,6 @@ watches for it. This puts back the "late run" risk that `cls` was meant to remov
 - Trust is per source (host). It is shown on every case and only breaks ties between cases that pass and compete for the same cash. Size always comes from the rubric score.
 
 **Still open:** Part A of OWNER_WORKSHEET.md asks for one reason per decision in the owner's own words, which this sign-off doesn't replace. Section 12 asks the owner to explain every line without opening the file.
+
+## D15: OpenRouter route for the AI calls
+The owner's Anthropic account had no credit on the deadline day, and the owner had an OpenRouter key. If `OPENROUTER_API_KEY` is set, `lib/ai.ts` sends the same prompts to the same model (Sonnet 5.5, `anthropic/claude-sonnet-5.5`, the same $2 / $10 per million tokens) through OpenRouter, with a strict JSON schema. Nothing about the judging changes: the code still checks every quote, and a refusal or unparseable reply still means no case (D12). If the key is not set, the app calls Anthropic directly as before.

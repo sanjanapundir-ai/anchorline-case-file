@@ -4,6 +4,7 @@
 export const PAPER_URL = "https://paper-api.alpaca.markets";
 export const DATA_URL = "https://data.alpaca.markets";
 export const MODEL = "claude-sonnet-5-5"; // D14
+export const OPENROUTER_MODEL = "anthropic/claude-sonnet-5.5"; // D15: the same model through OpenRouter
 
 // Sonnet 5.5 list price, USD per million tokens (Anthropic pricing reference, Nov 2026).
 export const PRICE_IN = 2;
