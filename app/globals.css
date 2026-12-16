@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+/* Tokens (section 8): one accent (docket teal). Gain/loss colours carry meaning and are
+   always paired with a sign and a word, never used alone. */
+:root {
+  --paper: #edf1ef;      /* ledger paper, cool grey-green */
+  --sheet: #f8faf9;      /* a filed sheet */
+  --ink: #18222d;        /* slate ink */
+  --ink-soft: #4b5865;
+  --rule: #c7d0cc;
+  --accent: #0f6b62;     /* docket teal: links, focus, the verdict stamp */
+  --gain: #1d6b3a;
+  --loss: #a3341f;
+  --board: #141b22;      /* departures board */
+  --flap: #222c36;
+  --flap-ink: #f2efe6;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-accent: var(--accent);
+  --color-gain: var(--gain);
+  --color-loss: var(--loss);
+  --color-board: var(--board);
+  --color-flap: var(--flap);
+  --color-flap-ink: var(--flap-ink);
+  --font-sans: var(--font-public-sans);
+}
+
+@layer base {
+  html { background: var(--paper); color: var(--ink); }
+  body { font-family: var(--font-public-sans), system-ui, sans-serif; font-feature-settings: "tnum" 1, "lnum" 1; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+}
+
+.num { font-variant-numeric: tabular-nums lining-nums; }
+
+/* The one orchestrated motion: flaps settle on the owner's board once, on load. */
+@keyframes flap-settle {
+  0% { transform: rotateX(-90deg); opacity: 0.2; }
+  70% { transform: rotateX(8deg); opacity: 1; }
+  100% { transform: rotateX(0); }
+}
+.flap { display: inline-block; transform-origin: 50% 50%; animation: flap-settle 520ms cubic-bezier(.3,.7,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .flap { animation: none; } }
+
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
