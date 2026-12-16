@@ -21,7 +21,7 @@ export function Masthead({ here, state, sample }: { here: "home" | "karthik" | "
           <span className="block text-[15px] font-semibold text-ink">Anchorline Capital</span>
           <span className="block text-sm text-ink-soft">The Case File, a paper-trading pilot</span>
         </Link>
-        <nav aria-label="Views" className="-mx-1 flex w-full gap-1 overflow-x-auto sm:mx-0 sm:w-auto">
+        <nav aria-label="Views" className="flex w-full flex-wrap gap-1 sm:w-auto">
           {tabs.map((t) => (
             <Link
               key={t.key}

@@ -2,23 +2,20 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
     "trading-run": {
-      "schedule": "*/5 9-15 * * 1-5",
+      "schedule": "*/15 9-15 * * 1-5",
       "timezone": "America/New_York",
-      "jitter": 1,
       "path": "/api/cron/run",
       "requestMethod": "GET"
     },
     "after-close-sync": {
-      "schedule": "5,20 16 * * 1-5",
+      "schedule": "20 16 * * 1-5",
       "timezone": "America/New_York",
-      "jitter": 1,
       "path": "/api/cron/run",
       "requestMethod": "GET"
     },
     "evening-report": {
       "schedule": "0 19 * * 1-5",
       "timezone": "Asia/Kolkata",
-      "jitter": 1,
       "path": "/api/cron/report",
       "requestMethod": "GET"
     }
