@@ -88,7 +88,7 @@ await check("Neon: database", async () => {
 
 await check("AI: structured output", async () => {
   if (env.GEMINI_API_KEY) {
-    const model = env.GEMINI_MODEL || "gemini-2.5-pro";
+    const model = env.GEMINI_MODEL || "gemini-pro-latest";
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
