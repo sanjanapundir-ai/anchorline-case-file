@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { MODEL, OPENROUTER_MODEL, PRICE_IN, PRICE_OUT } from "./config";
+import { MODEL, GEMINI_MODEL, PRICE_IN, PRICE_OUT } from "./config";
 
 const client = () => new Anthropic();
 
@@ -44,44 +44,43 @@ export type Challenger = z.infer<typeof ChallengerSchema>;
 const ExitSchema = z.object({ breaksReason: z.boolean(), quoteOld: z.string(), quoteNew: z.string(), note: z.string() });
 export type ExitCheck = z.infer<typeof ExitSchema>;
 
-/** Same Sonnet 5.5, same price, routed through OpenRouter when OPENROUTER_API_KEY is set (D15). */
-async function askOpenRouter<T>(system: string, user: string, schema: z.ZodType<T>, maxTokens: number): Promise<{ out: T; usage: Usage }> {
+/** Google Gemini route, used when GEMINI_API_KEY is set (D16). Same JSON-schema contract; code still checks every quote. */
+async function askGemini<T>(system: string, user: string, schema: z.ZodType<T>, maxTokens: number): Promise<{ out: T; usage: Usage }> {
   const jsonSchema = z.toJSONSchema(schema) as Record<string, unknown>;
   delete jsonSchema.$schema;
-  const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const model = process.env.GEMINI_MODEL || GEMINI_MODEL;
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "X-Title": "The Case File" },
+    headers: { "x-goog-api-key": process.env.GEMINI_API_KEY ?? "", "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: process.env.OPENROUTER_MODEL || OPENROUTER_MODEL,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: `${system}\nReply with JSON only, exactly matching the schema.` },
-        { role: "user", content: user },
-      ],
-      response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: jsonSchema } },
+      systemInstruction: { parts: [{ text: `${system}\nReply with JSON only, exactly matching the schema.` }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { responseMimeType: "application/json", responseJsonSchema: jsonSchema, maxOutputTokens: maxTokens + 4000 },
     }),
     signal: AbortSignal.timeout(120_000),
   });
   const body = await r.text();
-  if (!r.ok) throw new Error(`OpenRouter ${r.status}: ${body.slice(0, 200)}`);
+  if (!r.ok) throw new Error(`Gemini ${r.status}: ${body.slice(0, 200)}`);
   const data = JSON.parse(body) as {
-    choices?: { finish_reason?: string; message?: { content?: string; refusal?: string | null } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    promptFeedback?: { blockReason?: string };
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
   };
-  const choice = data.choices?.[0];
-  if (!choice || choice.message?.refusal || choice.finish_reason === "content_filter") throw new Error("AI refused (D12: no case)");
-  const text = (choice.message?.content ?? "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  const cand = data.candidates?.[0];
+  if (data.promptFeedback?.blockReason || !cand || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION"].includes(cand.finishReason ?? "")) throw new Error("AI refused (D12: no case)");
+  const text = (cand.content?.parts ?? []).map((p) => p.text ?? "").join("").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
   let parsed: T;
   try {
     parsed = schema.parse(JSON.parse(text));
   } catch {
-    throw new Error(`AI output did not parse (stop: ${choice.finish_reason})`);
+    throw new Error(`AI output did not parse (stop: ${cand.finishReason})`);
   }
-  return { out: parsed, usage: usage({ input_tokens: data.usage?.prompt_tokens ?? 0, output_tokens: data.usage?.completion_tokens ?? 0 }) };
+  const u = data.usageMetadata;
+  return { out: parsed, usage: usage({ input_tokens: u?.promptTokenCount ?? 0, output_tokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0) }) };
 }
 
 async function ask<T>(system: string, user: string, schema: z.ZodType<T>, maxTokens = 4000): Promise<{ out: T; usage: Usage }> {
-  if (process.env.OPENROUTER_API_KEY) return askOpenRouter(system, user, schema, maxTokens);
+  if (process.env.GEMINI_API_KEY) return askGemini(system, user, schema, maxTokens);
   const res = await client().messages.parse({
     model: MODEL,
     max_tokens: maxTokens,

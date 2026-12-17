@@ -86,23 +86,22 @@ await check("Neon: database", async () => {
   return `connected; ledger has ${c[0].n} entries`;
 });
 
-await check("AI: Sonnet 5.5 structured output", async () => {
-  if (env.OPENROUTER_API_KEY) {
-    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+await check("AI: structured output", async () => {
+  if (env.GEMINI_API_KEY) {
+    const model = env.GEMINI_MODEL || "gemini-2.5-pro";
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
+      headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: env.OPENROUTER_MODEL || "anthropic/claude-sonnet-5.5",
-        max_tokens: 200,
-        messages: [{ role: "user", content: 'Reply with ok=true and word="ready".' }],
-        response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: { type: "object", properties: { ok: { type: "boolean" }, word: { type: "string" } }, required: ["ok", "word"], additionalProperties: false } } },
+        contents: [{ role: "user", parts: [{ text: 'Reply with ok=true and word="ready".' }] }],
+        generationConfig: { responseMimeType: "application/json", responseJsonSchema: { type: "object", properties: { ok: { type: "boolean" }, word: { type: "string" } }, required: ["ok", "word"] }, maxOutputTokens: 1000 },
       }),
     });
     const t = await r.text();
-    if (!r.ok) throw new Error(`OpenRouter ${r.status}: ${t.slice(0, 160)}`);
+    if (!r.ok) throw new Error(`Gemini ${r.status}: ${t.slice(0, 160)}`);
     const d = JSON.parse(t);
-    const out = JSON.parse(d.choices[0].message.content);
-    return `via OpenRouter, parsed ${JSON.stringify(out)}; ${d.usage?.prompt_tokens}+${d.usage?.completion_tokens} tokens`;
+    const out = JSON.parse(d.candidates[0].content.parts.map((p) => p.text ?? "").join(""));
+    return `via Gemini ${model}, parsed ${JSON.stringify(out)}`;
   }
   need("ANTHROPIC_API_KEY");
   const client = new Anthropic();

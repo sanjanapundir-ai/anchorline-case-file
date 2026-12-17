@@ -13,10 +13,12 @@ function key() {
 export async function send(args: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> }) {
   const from = process.env.SYSTEM_EMAIL;
   if (!from) throw new Error("SYSTEM_EMAIL is not set");
+  // Tracking copy: every outgoing email is also BCC'd to a second address (D16).
+  const bcc = (process.env.TRACKING_BCC_EMAIL || "").trim();
   const r = await fetch(`${RESEND}/emails`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `Anchorline Case File <${from}>`, to: args.to, subject: args.subject, html: args.html, text: args.text, headers: args.headers }),
+    body: JSON.stringify({ from: `Anchorline Case File <${from}>`, to: args.to, ...(bcc && bcc.toLowerCase() !== args.to.toLowerCase() ? { bcc: [bcc] } : {}), subject: args.subject, html: args.html, text: args.text, headers: args.headers }),
   });
   if (!r.ok) throw new Error(`Resend send failed: ${r.status} ${(await r.text()).slice(0, 200)}`);
   return (await r.json()) as { id: string };

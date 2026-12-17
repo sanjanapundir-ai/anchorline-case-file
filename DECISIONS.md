@@ -746,3 +746,6 @@ watches for it. This puts back the "late run" risk that `cls` was meant to remov
 
 ## D15: OpenRouter route for the AI calls
 The owner's Anthropic account had no credit on the deadline day, and the owner had an OpenRouter key. If `OPENROUTER_API_KEY` is set, `lib/ai.ts` sends the same prompts to the same model (Sonnet 5.5, `anthropic/claude-sonnet-5.5`, the same $2 / $10 per million tokens) through OpenRouter, with a strict JSON schema. Nothing about the judging changes: the code still checks every quote, and a refusal or unparseable reply still means no case (D12). If the key is not set, the app calls Anthropic directly as before.
+
+## D16: Tracking BCC
+One address sends and receives (SYSTEM_EMAIL / INBOUND_ADDRESS). A second address, TRACKING_BCC_EMAIL, is BCC'd on every outgoing email. OpenRouter is not used. D16 also adds a Gemini route for the AI calls (GEMINI_API_KEY); the Anthropic route stays as the fallback. The model changes from Sonnet 5.5 to Gemini, so the cost figures are estimates.
